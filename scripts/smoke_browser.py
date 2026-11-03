@@ -993,9 +993,11 @@ def check_app(page, output, fixture):
     exports = check_clean_exports(page, output)
     translations = check_translations(page, output)
     absolute_translations = check_absolute_translations(page, output)
+    from smoke_tem import check_tem_preview
+    tem = check_tem_preview(page, output)
     return {"buffers": buffers, "cancellation": cancellation, "session": "restored", "png": ["pattern.png", "atoms.png"], "gpu": gpu, "angleDrag": drag,
             "plotInteractions": interactions, "cleanExports": exports, "translations": translations,
-            "absoluteTranslations": absolute_translations}
+            "absoluteTranslations": absolute_translations, "temPreview": tem}
 
 
 def main():

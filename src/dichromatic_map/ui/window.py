@@ -291,6 +291,8 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.plot = PatternPlot(self)
         self.controls = ControlDock(self)
         self.session = SessionController(self)
+        self._tem_dialog = None
+        self._tem_background_future = None
         self._pending_display_rotation = None
         self._translation_corners = []
         self._translation_preview = None
@@ -3031,6 +3033,20 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             except Exception as error:
                 QtWidgets.QMessageBox.warning(self, "PNG export failed", str(error))
 
+    def _open_tem_preview(self) -> None:
+        from .tem import TEMPreviewDialog
+
+        if self._tem_dialog is None or self._tem_dialog._closed:
+            self._tem_dialog = TEMPreviewDialog(self)
+            dialog = self._tem_dialog
+            dialog.finished.connect(
+                lambda _result: setattr(self, "_tem_dialog", None)
+                if self._tem_dialog is dialog else None
+            )
+        self._tem_dialog.show()
+        self._tem_dialog.raise_()
+        self._tem_dialog.activateWindow()
+
     def _choose_svg_export_path(self) -> None:
         filename, _filter = QtWidgets.QFileDialog.getSaveFileName(
             self, "Export atoms as vectors", "dichromatic_atoms.svg", "SVG image (*.svg)",
@@ -3075,6 +3091,9 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.near_debounce_timer.stop()
         self.near_poll_timer.stop()
         self.parallel_poll_timer.stop()
+        if self._tem_dialog is not None:
+            self._tem_dialog.shutdown()
+            self._tem_dialog.close()
         self.session.close()
         self.compute.close()
         super().closeEvent(event)

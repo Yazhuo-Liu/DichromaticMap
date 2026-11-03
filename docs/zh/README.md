@@ -17,7 +17,7 @@ DichromaticMap 包含数值计算 Python 库和交互式查看器，用于 SC/FC
 
 使用指南：[认识界面](#gui-overview) · [第一次操作](#gui-quick-start) · [晶体与角度](#gui-orientation) ·
 [显示层](#gui-layers) · [视野](#gui-view) · [颜色、符号与大小](#gui-appearance) · [晶界](#gui-boundary) · [向量](#gui-vector) ·
-[Near-CSL](#gui-near-csl) · [手动胞与计数](#gui-manual-cell) · [整体与局部平移](#gui-translation) · [所选胞应变](#gui-selected-strain) · [导出](#gui-export) · [会话与数值表](#gui-session) · [常见问题](#gui-troubleshooting)。
+[Near-CSL](#gui-near-csl) · [手动胞与计数](#gui-manual-cell) · [整体与局部平移](#gui-translation) · [所选胞应变](#gui-selected-strain) · [导出](#gui-export) · [HRTEM 快速预览](tem-preview.md) · [会话与数值表](#gui-session) · [常见问题](#gui-troubleshooting)。
 
 ## 在线操作引导
 

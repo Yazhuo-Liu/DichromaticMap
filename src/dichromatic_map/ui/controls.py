@@ -866,6 +866,13 @@ class ControlDock:
         layout.addWidget(self.translation_section)
         self.owner._sync_translation_controls()
 
+        self.tem_preview_button = QtWidgets.QPushButton("Simulated TEM preview…")
+        self.tem_preview_button.setToolTip(
+            "Calculate a fast phase-object TEM preview of the current view in a separate window."
+        )
+        self.tem_preview_button.clicked.connect(self.owner._open_tem_preview)
+        layout.addWidget(self.tem_preview_button)
+
         self.status_label = QtWidgets.QLabel()
         self.status_label.setObjectName("statusCard")
         self.status_label.setWordWrap(True)

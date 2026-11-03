@@ -506,6 +506,42 @@ _ACTIONS = {
 }
 
 
+def _tem_result(request):
+    # Keep the preview dependency lazy: starting the ordinary pattern does
+    # not import its FFT, image-export or specimen-building implementation.
+    from dichromatic_map.tem import simulate_tem_preview
+
+    if not isinstance(request, dict) or set(request) - {"structure", "parameters"}:
+        raise ValueError("TEM requests contain structure and optional parameters")
+    if "structure" not in request:
+        raise ValueError("TEM requests require a structure snapshot")
+    return simulate_tem_preview(request["structure"], request.get("parameters", {}))
+
+
+def _tem(request):
+    """JSON adapter for numerical clients; the worker uses binary buffers."""
+    result = _tem_result(request)
+    height, width = result.intensity.shape
+    return {"width": int(width), "height": int(height),
+            "intensity": result.intensity.tolist(), "metadata": result.metadata}
+
+
+def web_tem(serialized):
+    """Return typed image/export buffers, without boxing pixels as JSON."""
+    result = _tem_result(json.loads(serialized))
+    height, width = result.intensity.shape
+    return {
+        "width": int(width), "height": int(height),
+        "intensity": np.ascontiguousarray(result.intensity, dtype=np.float32).ravel(),
+        "metadata": json.dumps(result.metadata, allow_nan=False),
+        "npz": np.frombuffer(result.to_npz_bytes(), dtype=np.uint8),
+        "png": np.frombuffer(result.to_png_bytes(), dtype=np.uint8),
+    }
+
+
+_ACTIONS["tem"] = _tem
+
+
 def web_dispatch(serialized):
     request = json.loads(serialized)
     action = request.pop("action")

@@ -25,6 +25,7 @@
   <script defer src="./spatial_index.js"></script>
   <script defer src="./gpu_renderer.js"></script>
   <script defer src="./use.js"></script>
+  <script defer src="./tem.js"></script>
   <script defer src="./tutorial.js"></script>
   <script type="application/ld+json">
   {
@@ -95,6 +96,10 @@
           <p class="hint">Drag a rectangle or click two opposite corners; Esc clears the selection. All axial layers move, including hidden layers. Coordinates use physical model axes. Use measured vector copies P1 → P2 in the plot plane; edit its length (negative reverses direction), then set the shift. Changing angle or lattice clears moves.</p>
           <pre id="translation-info" class="readout">No grain moves.</pre>
         </div></details>
+        <details class="section" id="tem-section"><summary>SIMULATED TEM</summary><div class="section-body">
+          <p class="hint">Approximate HRTEM phase contrast from the current structure and view. Runs locally on your device.</p>
+          <button id="tem-open" type="button" aria-haspopup="dialog" aria-controls="tem-dialog">TEM preview…</button>
+        </div></details>
         <div class="status-card" role="status" aria-live="polite" id="status">Loading local Python engine…</div>
         <div id="export-controls"><label class="export-option"><input id="clean-png" type="checkbox"> Clean PNG (atoms only)</label>
         <label class="export-option"><input id="clean-background" type="checkbox" checked aria-describedby="export-background-hint"> White background (atoms only)</label>
@@ -105,6 +110,30 @@
     </aside>
   </div>
   <footer class="app-citation" aria-label="Citing DichromaticMap"><span>Associated paper citation:</span><a href="https://arxiv.org/abs/2609.14673" target="_blank" rel="noopener noreferrer">K. Ding, Y. Liu, Y. Zhang, L. Wang, X. Han, and T. Zhu, “Misfit-dislocation hierarchy governs sliding of asymmetric non-CSL grain boundaries,” arXiv:2609.14673 (2026).</a><a class="app-citation-bibtex" href="./index.html#cite" target="_blank" rel="noopener noreferrer">BibTeX ↗</a></footer>
+  <dialog id="tem-dialog" aria-labelledby="tem-title" aria-describedby="tem-description">
+    <div class="tem-heading"><div><h2 id="tem-title">HRTEM preview</h2><p id="tem-description">Projected phase-object approximation · screened-Coulomb potential</p></div><button id="tem-close" type="button" aria-label="Close TEM preview">×</button></div>
+    <div class="tem-layout">
+      <form id="tem-form" class="tem-parameters">
+        <label>Specimen<select id="tem-source"><option value="grain1">Grain 1</option><option value="grain2">Grain 2</option><option value="boundary1">GB · G1 left / G2 right</option><option value="boundary2">GB · G1 right / G2 left</option></select></label>
+        <div class="tem-pair"><label>G1 element<input id="tem-element-1" value="Ni" maxlength="2" required autocomplete="off"></label><label>G2 element<input id="tem-element-2" value="Ni" maxlength="2" required autocomplete="off"></label></div>
+        <div class="tem-pair"><label>Thickness / Å<input id="tem-thickness" type="number" min="0.01" max="1000" step="any" value="50" required></label><label>Voltage / keV<input id="tem-energy" type="number" min="20" max="1000" step="any" value="200" required></label></div>
+        <label>Defocus / Å<input id="tem-defocus" type="number" min="-20000" max="20000" step="any" value="-100" required><small>Negative = underfocus · 10 Å = 1 nm</small></label>
+        <div class="tem-pair"><label>Spherical aberration / mm<input id="tem-cs" type="number" min="-10" max="10" step="any" value="0" required></label><label>Aperture / mrad<input id="tem-aperture" type="number" min="0.1" max="100" step="any" value="20" required></label></div>
+        <label>Image long edge<select id="tem-pixels"><option value="128">128 pixels · fast</option><option value="256" selected>256 pixels</option><option value="512">512 pixels · detailed</option></select></label>
+        <p class="hint">Uses every atomic layer. For a boundary specimen, first use Pick GB in the main view. Grain colors and layer visibility do not change the specimen.</p>
+        <div class="button-row"><button id="tem-run" type="submit">Simulate current view</button><button id="tem-cancel" type="button" disabled>Cancel</button></div>
+      </form>
+      <div class="tem-output">
+        <div id="tem-status" role="status" aria-live="polite">Choose the specimen and microscope settings, then simulate.</div>
+        <div class="tem-image-wrap"><canvas id="tem-image" hidden role="img" aria-label="Simulated HRTEM intensity preview"></canvas><p id="tem-placeholder">Your simulated image will appear here.</p></div>
+        <pre id="tem-result-info" class="readout" hidden></pre>
+        <p id="tem-notes" class="hint" hidden></p>
+        <div class="button-row"><button id="tem-save-png" type="button" disabled>Save displayed PNG</button><button id="tem-save-data" type="button" disabled>Save raw data (.npz)</button></div>
+        <p class="hint">Qualitative preview, not a multislice calculation. No propagation between slices, thermal motion or atomic relaxation. PNG contrast is stretched for display; NPZ preserves the calculated intensity and parameters. Each result records the view at the time you press Simulate.</p>
+        <p class="hint"><a href="./docs/en/tem-preview.html" target="_blank" rel="noopener noreferrer">Model and limitations</a> · <a href="./docs/zh/tem-preview.html" target="_blank" rel="noopener noreferrer">中文说明</a></p>
+      </div>
+    </div>
+  </dialog>
   <dialog id="completion-dialog"><h2>Complete common cell</h2><p>Select a candidate to add its generated vertices.</p><div id="completion-options"></div><div class="button-row"><button id="completion-cancel" type="button">Cancel</button><button id="completion-accept" type="button">Use selected cell</button></div></dialog>
   <div id="tutorial-highlight" class="tutorial-highlight" hidden aria-hidden="true"></div>
   <section id="tutorial-bubble" class="tutorial-bubble" hidden role="dialog" aria-modal="false" aria-labelledby="tutorial-title" aria-describedby="tutorial-description tutorial-try">

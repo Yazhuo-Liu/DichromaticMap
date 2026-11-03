@@ -22,6 +22,7 @@ def build() -> None:
     for name in (
         "index.html", "index.js", "style.css",
         "use.html", "use.css", "use.js", "tutorial.js", "use_worker.js", "worker_queue.mjs", "render_data.js", "spatial_index.js", "gpu_renderer.js", "web_bridge.py", "docs.css",
+        "tem.js", "tem_worker.js",
         "sitemap.xml",
     ):
         if name == "index.html":

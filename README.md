@@ -47,6 +47,9 @@ G1/G2 atom counts, and a cross-grain vector after selected-cell bulk strain.
 - Automatic homogeneous-strain common-cell search, annotated PNG export, and
   atoms-only PNG/SVG export with white or transparent backgrounds.
 - Save and restore sessions, with count, vector and strain CSV tables in one file.
+- [Fast HRTEM previews](docs/en/tem-preview.md) of a single grain or an explicit
+  grain-boundary specimen, with microscope controls and PNG/raw-intensity export.
+  This is a qualitative projected phase-object approximation, not multislice.
 - NumPy-based numerical functions usable independently of the viewer.
 
 The three choices represent cubic Bravais point lattices with one atom per

@@ -21,7 +21,7 @@ GUI guide: [Overview](#gui-overview) · [First session](#gui-quick-start) ·
 [Navigation](#gui-view) · [Colors, symbols and sizes](#gui-appearance) · [GB reference](#gui-boundary) · [Vectors](#gui-vector) ·
 [Near-CSL](#gui-near-csl) · [Manual cells](#gui-manual-cell) · [Translation](#gui-translation) ·
 [Selected-cell strain](#gui-selected-strain) · [Export](#gui-export) · [Sessions and tables](#gui-session) ·
-[Troubleshooting](#gui-troubleshooting).
+[HRTEM preview](tem-preview.md) · [Troubleshooting](#gui-troubleshooting).
 
 ## Online guided tutorial
 
