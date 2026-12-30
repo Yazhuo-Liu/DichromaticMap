@@ -27,7 +27,7 @@ function setup() {
     h.sandbox);
   const api = h.sandbox.heteroAPI;
   Object.assign(app.state, {lattice2: "BCC", axis2: "111", ratio: METADATA.scale,
-    angle: METADATA.default_angle, nearEnabled: true, nearMethod: "local"});
+    angle: METADATA.default_angle, nearEnabled: true});
   api.applyMetadata(false, METADATA);
   app.state.visibleLayers = [new Set([0, 1]), new Set([0, 1, 2])];
   // Rows keep the G1 layer; parallel arrays give each match's G2 layer.
@@ -45,13 +45,13 @@ test("different grains send both crystals and the a0 ratio with every calculatio
   app.changeAngle(20); h.flush(45);
   const render = h.last("render").request;
   for (const [key, value] of Object.entries(crystal)) assert.equal(render[key], value, key);
-  for (const kind of ["near", "count", "vector"]) {
+  for (const kind of ["fit", "count", "vector"]) {
     const inputs = api.analysisInputs(kind);
     for (const [key, value] of Object.entries(crystal)) assert.equal(inputs[key], value, `${kind} ${key}`);
   }
   // A homophase bicrystal keeps its original request shape.
   Object.assign(app.state, {lattice2: null, axis2: null, ratio: 1});
-  for (const key of ["lattice2", "axis2", "ratio"]) assert.equal(key in api.analysisInputs("near"), false, key);
+  for (const key of ["lattice2", "axis2", "ratio"]) assert.equal(key in api.analysisInputs("fit"), false, key);
 });
 
 test("coincident columns and near pairs need each grain's own layer to be visible", () => {

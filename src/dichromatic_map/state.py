@@ -12,6 +12,7 @@ from .crystal import (
     angle_presets, bicrystal, csl_presets, matching_angle_preset, misorientation_range,
     ProjectedGrain,
 )
+from .guides import default_guides
 from .matching import LocalPairs
 from .appearance import DEFAULT_GRAIN_COLORS, default_layer_size_scales, default_layer_symbols
 
@@ -128,6 +129,7 @@ class PatternState:
         self.interaction_mode = "idle"
         self.display_rotation_deg = 0.0
         self.show_reference_axes = True
+        self.guides = default_guides()
         self.grain_colors = list(DEFAULT_GRAIN_COLORS)
         self.layer_symbols = default_layer_symbols(self.layer_count)
         self.layer_size_scales = default_layer_size_scales(self.layer_count)
@@ -159,11 +161,9 @@ class PatternState:
         self.csl_updating = False
         self.render_error = None
         self.near_enabled = False
-        self.near_method = "local"
         self.local_pairs = LocalPairs.empty()
         self.local_updating = False
         self.local_error = None
-        self.near_solutions = []
         self.near_cell = None
         self.deformations = (np.eye(2), np.eye(2))
         self.translations = np.zeros((2, 2))

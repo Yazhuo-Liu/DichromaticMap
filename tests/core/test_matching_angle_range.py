@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from dichromatic_map import cells, crystal, matching, strain
-from .helpers import solve
 
 
 @pytest.mark.parametrize("lattice", ("FCC", "BCC", "SC"))
@@ -80,16 +79,12 @@ def test_selected_high_angle_cell_fits_all_four_atomic_corners(lattice):
                                    fitted.cell.cell, atol=1e-10)
 
 
-def test_high_angle_strain_search_and_raw_complementary_angles_remain_valid():
+def test_raw_complementary_angles_remain_valid():
     angle = np.degrees(2 * np.arctan2(np.sqrt(2), 1))
-    candidates = solve("FCC", "110", angle, extent=2)
-    assert candidates
-    assert candidates[0].max_strain < 1e-10
+    cell = matching.exact_csl_cell(angle)
     first, second = cells.bases(angle, "FCC", "110")
-    np.testing.assert_allclose(first @ candidates[0].m1,
-                               second @ candidates[0].m2, atol=1e-10)
-    endpoint = solve("SC", "112", 180, extent=2)
-    assert endpoint and endpoint[0].max_strain < 1e-10
+    np.testing.assert_allclose(first @ cell.m1, second @ cell.m2, atol=1e-10)
+    assert matching.exact_csl_cell(180, lattice="SC", axis="112") is not None
 
     # The raw solver still supports angles outside the viewer's reduced
     # <100> range; these rotations are useful to numerical API callers.

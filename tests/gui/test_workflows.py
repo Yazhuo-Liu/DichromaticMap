@@ -461,8 +461,7 @@ def test_local_threshold_changes_preserve_picks_and_allow_larger_cell(gui, local
     assert controls.local_distance_spin.value() == 0.0001
 
 
-@pytest.mark.parametrize("leave_local", ["disable", "strain"])
-def test_rejected_strain_and_threshold_changes_keep_consistent_state(gui, local_diamond, leave_local):
+def test_rejected_strain_and_threshold_changes_keep_consistent_state(gui, local_diamond):
     window = pick_local_cell(gui, local_diamond)
     controls, state = window.controls, window.state
     original_vertices = state.manual_vertices
@@ -479,10 +478,7 @@ def test_rejected_strain_and_threshold_changes_keep_consistent_state(gui, local_
     assert state.manual_vertices is original_vertices
     assert state.manual_counts is not None
     assert controls.manual_strain_button.isEnabled()
-    if leave_local == "disable":
-        controls.near_button.click()
-    else:
-        controls.near_method_combo.setCurrentIndex(controls.near_method_combo.findData("strain"))
+    controls.near_button.click()
     gui.settle(window)
     assert state.manual_vertices == []
     assert state.manual_counts is None
@@ -620,37 +616,16 @@ def test_interactive_close_thanks_user_and_shows_clickable_citation(gui, monkeyp
     assert len(messages) == 1
 
 
-def test_automatic_strain_candidate_applies_and_disable_restores_grains(gui):
+def test_near_matching_never_deforms_lattices(gui):
     window = gui.window(lattice="FCC", axis="110", angle_deg=39.5)
     controls, state = window.controls, window.state
     controls.near_section.toggle.setChecked(True)
-    controls.near_method_combo.setCurrentIndex(
-        controls.near_method_combo.findData("strain")
-    )
-    assert not controls.strain_spin.isEnabled()
     controls.near_button.click()
     gui.settle(window)
-    assert state.near_solutions, controls.near_info.toPlainText()
-    assert controls.near_combo.currentIndex() == 0
-    assert state.near_cell is state.near_solutions[0]
-    np.testing.assert_allclose(state.deformations, [state.near_cell.f1, state.near_cell.f2])
-    assert not np.allclose(state.deformations, [np.eye(2), np.eye(2)])
-    assert "Green-Lagrange" in controls.near_info.toPlainText()
-    assert len(state.near_solutions) > 1
-    controls.near_combo.setCurrentIndex(1)
-    gui.settle(window)
-    assert state.near_cell is state.near_solutions[1]
-    np.testing.assert_allclose(state.deformations, [state.near_cell.f1, state.near_cell.f2])
-    controls.orientation_layers_tabs.setCurrentIndex(1)
-    controls.cell_check.click()
-    controls.cell_fit_button.click()
-    gui.settle(window)
-    assert len(window.plot.near_cell_item.getData()[0]) == 5
-    controls.near_button.click()
-    gui.settle(window)
-    assert not state.near_enabled
+    assert window.local_active
+    assert "Visible near pairs" in controls.near_info.toPlainText()
     assert state.near_cell is None
-    np.testing.assert_array_equal(state.deformations, [np.eye(2), np.eye(2)])
+    np.testing.assert_array_equal(state.deformations, [np.eye(2)] * 2)
     np.testing.assert_array_equal(state.translations, np.zeros((2, 2)))
     assert state.angle_deg == 39.5
 
@@ -660,6 +635,7 @@ def test_axis_change_discards_pending_selected_strain_results(gui, local_diamond
     controls, state = window.controls, window.state
     controls.manual_strain_button.click()
     assert state.manual_strain_fit is not None
+    assert not controls.near_button.isEnabled()
     assert window.compute.parallel_stage == "grains"
     controls.orientation_layers_tabs.setCurrentIndex(0)
     controls.axis_combo.setCurrentIndex(controls.axis_combo.findData("111"))
@@ -668,6 +644,7 @@ def test_axis_change_discards_pending_selected_strain_results(gui, local_diamond
     assert state.geometry.layer_count == 3
     assert state.grain_signature == window._geometry_signature()
     assert state.manual_strain_fit is None
+    assert controls.near_button.isEnabled()
     assert state.manual_vertices == []
     assert state.manual_counts is None
     assert controls.manual_strain_details.isHidden()

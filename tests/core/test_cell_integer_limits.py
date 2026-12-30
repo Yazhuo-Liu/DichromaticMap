@@ -7,7 +7,7 @@ import pytest
 
 from dichromatic_map.cells import bases, checked_integer_array, determinant, reduce_cell
 from dichromatic_map.completion import cell_completion_candidates
-from dichromatic_map.strain import solve_cells_chunk, strain_selected_cell
+from dichromatic_map.strain import strain_selected_cell
 
 
 def square_vertices(side):
@@ -30,8 +30,8 @@ def test_integer_determinant_matches_python_arithmetic_before_multiplication(mat
     assert type(actual) is int and actual == expected
 
 
-def test_large_selected_cell_and_completion_keep_exact_python_atom_counts():
-    side = 3_100_000_000
+@pytest.mark.parametrize("side", [60_000, 3_100_000_000])
+def test_large_selected_cell_and_completion_keep_exact_python_atom_counts(side):
     vertices = square_vertices(side)
     expected = side * side  # Python integers, not np.linalg.det or np.int64.
     with warnings.catch_warnings():
@@ -46,18 +46,6 @@ def test_large_selected_cell_and_completion_keep_exact_python_atom_counts():
     np.testing.assert_array_equal(fit.cell.f2, np.eye(2))
     assert len(candidates) == 1 and candidates[0].fit is not None
     assert candidates[0].atoms == (expected, expected)
-
-
-@pytest.mark.parametrize("side", [60_000, 3_100_000_000])
-def test_public_chunk_determinant_and_orientation_never_use_overflowed_products(side):
-    # Even before determinant itself overflows, multiplying two valid positive
-    # determinants can wrap negative and incorrectly reject their orientation.
-    vectors = np.array([[side, 0], [0, side]], dtype=np.int64)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        _, cells = solve_cells_chunk(0, 2, vectors, vectors, 0, 2, "SC", "100")
-    assert len(cells) == 1
-    assert cells[0].atoms == (side * side, side * side)
 
 
 @pytest.mark.parametrize("side", [2**63, 2**64])

@@ -62,7 +62,6 @@ class GuiHarness:
                 and compute.manual_count_future is None
                 and compute.manual_count_pending is None
                 and window.session.pending_future is None
-                and (compute.near_search is None or not compute.near_search.busy)
                 and not any(
                     timer.isActive()
                     for timer in (
@@ -80,8 +79,6 @@ class GuiHarness:
         assert window.state.render_error is None
         assert window.state.local_error is None
         assert window.state.manual_count_error is None
-        if window.compute.near_search is not None:
-            assert window.compute.near_search.error is None
 
     def window(self, workers=1, **parameters):
         from dichromatic_map.state import PatternParameters
@@ -153,8 +150,6 @@ class GuiHarness:
         for window in reversed(self.windows):
             compute = window.compute
             executors = {compute.executor, compute.local_thread_executor}
-            if compute.near_search is not None and compute.near_search.owns_executor:
-                executors.add(compute.near_search.executor)
             for timer in window.findChildren(self.QtCore.QTimer):
                 timer.stop()
             window.close()

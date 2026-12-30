@@ -140,8 +140,8 @@ def test_closed_edge_membership_agrees_with_independent_saved_atom_reconstructio
     atom_index = np.flatnonzero(np.all(generated.half_indices == indices, axis=1))[0]
     state.selected_atoms = [SelectedAtom(actual, 0, int(generated.layers[atom_index]), indices)]
     settings = dict(region_states=(True,) * 4, manual_visible=False,
-                    show_common_cell=False, local_distance=.05, strain_percent=2.,
-                    search_index=12, manual_strain_percent=2., manual_rotation_deg=1.)
+                    show_common_cell=False, local_distance=.05,
+                    manual_strain_percent=2., manual_rotation_deg=1.)
     path = tmp_path / "translated-boundary-atom.dmap"
     save_session(path, state, settings, (-3, 3, -2.5, 2.5))
     restored = load_session(path).state

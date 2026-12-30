@@ -87,7 +87,7 @@
       <div class="section-heading"><div><p class="kicker">01 / RESEARCH CONTEXT</p><h2 id="overview-title">Overview</h2></div></div>
       <div class="overview-body">
         <p>Dichromatic patterns superimpose the reference lattices of two grains in a common coordinate system. They offer a geometric way to examine lattice correspondence, coincidence sites, and possible shared periodicity. In projected views, retaining axial layer information distinguishes apparent two-dimensional overlaps from sites coincident within the same axial phase. This matters when interpreting how the two grain lattices relate, particularly away from exact coincidence-site-lattice orientations.</p>
-        <p>DichromaticMap provides layer-resolved visualization and quantitative geometry for simple cubic (SC), face-centered cubic (FCC), and body-centered cubic (BCC) grain boundaries. It identifies exact same-layer coincidences, finds nearby lattice-site pairs without moving sites, and searches for common cells under prescribed homogeneous-strain limits. The viewer also measures crystallographic vectors and counts sites in selected cells. Its NumPy-based numerical core is available through the Python library and powers the browser application on the user's device.</p>
+        <p>DichromaticMap provides layer-resolved visualization and quantitative geometry for simple cubic (SC), face-centered cubic (FCC), and body-centered cubic (BCC) grain boundaries. It identifies exact same-layer coincidences, finds nearby lattice-site pairs without moving sites, and fits selected cells within prescribed strain and rotation limits. The viewer also measures crystallographic vectors and counts sites in selected cells. Its NumPy-based numerical core is available through the Python library and powers the browser application on the user's device.</p>
       </div>
       <a class="method-link" href="./docs/en/development.html" target="_blank" rel="noopener noreferrer">Methods and numerical conventions ↗</a>
       <figure class="pattern-example">
@@ -97,19 +97,19 @@
     </section>
 
     <section class="capabilities wrap" id="capabilities" aria-labelledby="capabilities-title">
-      <div class="section-heading"><div><p class="kicker">02 / ANALYSIS</p><h2 id="capabilities-title">Analysis capabilities</h2></div><p>Exact coincidence, local near-pair matching, and strain-assisted common-cell search are separate geometric operations.</p></div>
+      <div class="section-heading"><div><p class="kicker">02 / ANALYSIS</p><h2 id="capabilities-title">Analysis capabilities</h2></div><p>Exact coincidence, local near-pair matching, and selected-cell strain fitting are separate geometric operations.</p></div>
       <div class="feature-grid">
         <article class="feature-card"><span class="feature-number">01</span><div class="feature-glyph glyph-layers" aria-hidden="true"><b></b><b></b><b></b></div><h3>Axial layers</h3><p>Display the distinct axial phases in projected SC, FCC, and BCC reference lattices.</p></article>
         <article class="feature-card"><span class="feature-number">02</span><div class="feature-glyph glyph-match" aria-hidden="true"><b></b><b></b></div><h3>Exact coincidences</h3><p>Identify same-layer coincident sites and inspect exact CSL cells when available.</p></article>
         <article class="feature-card"><span class="feature-number">03</span><div class="feature-glyph glyph-near" aria-hidden="true"><b></b><b></b></div><h3>Local near pairs</h3><p>Find nearby lattice-site pairs within a chosen distance while preserving their positions.</p></article>
-        <article class="feature-card"><span class="feature-number">04</span><div class="feature-glyph glyph-cell" aria-hidden="true"><b></b></div><h3>Strain-assisted cells</h3><p>Search for shared periodic cells under a prescribed homogeneous-strain limit.</p></article>
+        <article class="feature-card"><span class="feature-number">04</span><div class="feature-glyph glyph-cell" aria-hidden="true"><b></b></div><h3>Strain-assisted cells</h3><p>Fit four pairs of selected vertices under prescribed strain and rotation limits.</p></article>
         <article class="feature-card"><span class="feature-number">05</span><div class="feature-glyph glyph-vector" aria-hidden="true"><b></b></div><h3>Vectors and counts</h3><p>Measure crystallographic directions and count lattice sites in selected cells.</p></article>
         <article class="feature-card"><span class="feature-number">06</span><div class="feature-glyph glyph-code" aria-hidden="true">{ }</div><h3>Python numerical core</h3><p>Use the geometry and analysis functions independently of either graphical interface.</p></article>
       </div>
-      <p class="capabilities-note">Numerical tolerances, search algorithms, periodicity checks, and counting rules are documented in the <a href="./docs/en/development.html" target="_blank" rel="noopener noreferrer">methods guide ↗</a></p>
+      <p class="capabilities-note">Numerical tolerances, fitting algorithms, periodicity checks, and counting rules are documented in the <a href="./docs/en/development.html" target="_blank" rel="noopener noreferrer">methods guide ↗</a></p>
     </section>
 
-    <section class="scope-section" id="scope" aria-labelledby="scope-title"><div class="wrap scope-grid"><div><p class="kicker">03 / APPLICABILITY</p><h2 id="scope-title">Scope and limitations</h2></div><p>DichromaticMap analyzes reference-lattice geometry for grain boundaries in cubic crystals, using a shared axis for rotation and projection. Local matching preserves the lattice-site positions, whereas strain-assisted cell searches apply homogeneous geometric deformations. These operations do not perform atomic relaxation or minimize elastic energy.</p></div></section>
+    <section class="scope-section" id="scope" aria-labelledby="scope-title"><div class="wrap scope-grid"><div><p class="kicker">03 / APPLICABILITY</p><h2 id="scope-title">Scope and limitations</h2></div><p>DichromaticMap analyzes reference-lattice geometry for grain boundaries in cubic crystals, using a shared axis for rotation and projection. Local matching preserves the lattice-site positions. Fitting a selected cell applies a homogeneous geometric deformation to each grain. These operations do not perform atomic relaxation or minimize elastic energy.</p></div></section>
 
     <section class="demo-section" id="explore" aria-labelledby="demo-title">
       <div class="wrap">

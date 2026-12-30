@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from dichromatic_map.cells import StrainedCell, bases, determinant
-from dichromatic_map.strain import canonical_cell_basis, find_strained_cells
+from dichromatic_map.strain import canonical_cell_basis
+from .helpers import fcc395_cell
 
 
 @pytest.mark.parametrize("transform", [
@@ -14,7 +15,7 @@ from dichromatic_map.strain import canonical_cell_basis, find_strained_cells
     [[1, 7], [0, 1]], [[1, 0], [-5, 1]], [[2, 3], [1, 2]],
 ])
 def test_shared_unimodular_changes_have_exact_same_canonical_cell(transform):
-    cell = find_strained_cells(39.5, 2, 12)[-1]
+    cell = fcc395_cell()
     transform = np.array(transform)
     variant = replace(cell, m1=cell.m1 @ transform, m2=cell.m2 @ transform,
                       cell=cell.cell @ transform)

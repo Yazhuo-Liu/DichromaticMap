@@ -54,19 +54,17 @@ assert ("· in-plane: " in vector["lines"][2]["text"]) == vector["split"]
 assert "[" in vector["vectors"]["G1"]["in_plane"]["current_formatted"]
 local = call("render", lattice="FCC", axis="110", angle=22,
              width=12, height=9, center=[0, 0], local_matching=True, local_distance=0.1)
-assert local["local"] is not None
-near_cells = call("near_search", lattice="FCC", axis="110", angle=22,
-                  percent=2, index=8)
-assert near_cells
+assert local["local"]
+deformations = [[[1.013, 0], [0, 1]], [[0.987, 0], [0, 1]]]
 strained_render = call("render", lattice="FCC", axis="110", angle=22,
                        width=12, height=9, center=[0, 0],
-                       deformations=[near_cells[0]["f1"], near_cells[0]["f2"]])
+                       deformations=deformations)
 strained_atom1, strained_atom2 = strained_render["grains"][0][:2]
 strained_vector = call("vector", atoms=[
     {"position": atom[:2], "grain": 0, "layer": int(atom[2]), "half_indices": atom[3:]}
     for atom in (strained_atom1, strained_atom2)
 ], axial_repeat=0, angle=22, lattice="FCC", axis="110",
-    deformations=[near_cells[0]["f1"], near_cells[0]["f2"]])["vectors"]["G1"]
+    deformations=deformations)["vectors"]["G1"]
 assert strained_vector["strained"]
 assert strained_vector["current_formatted"].startswith("≈ a₀[")
 assert strained_vector["lattice_formatted"] == "1/2[1 -1 0]"
@@ -77,7 +75,7 @@ cross_grain_vectors = call("vector", atoms=[
     {"position": other_grain_atom[:2], "grain": 1, "layer": int(other_grain_atom[2]),
      "half_indices": other_grain_atom[3:]},
 ], axial_repeat=0, angle=22, lattice="FCC", axis="110",
-    deformations=[near_cells[0]["f1"], near_cells[0]["f2"]])["vectors"]
+    deformations=deformations)["vectors"]
 assert set(cross_grain_vectors) == {"G1", "G2"}
 assert all(vector["strained"] and "[" in vector["lattice_formatted"]
            for vector in cross_grain_vectors.values())
@@ -89,7 +87,7 @@ browser_state = {
     "colors": ["#468ec6", "#ef643f"], "symbols": info["symbols"],
     "sizes": [1, 1], "visible_layers": visible, "boundary": [],
     "atoms": [], "manual": [], "manual_local_cutoff": None,
-    "axial_repeat": 0, "near_enabled": False, "near_method": "local",
+    "axial_repeat": 0, "near_enabled": False,
     "near_cell": None,
     "deformations": [[[1, 0], [0, 1]], [[1, 0], [0, 1]]],
     "translations": [[0, 0], [0, 0]],
@@ -97,14 +95,13 @@ browser_state = {
 settings = {
     "region_states": [True] * 4, "manual_visible": False,
     "show_common_cell": False, "local_distance": 0.1,
-    "strain_percent": 2, "search_index": 12,
     "manual_strain_percent": 2, "manual_rotation_deg": 1,
 }
 encoded = call("save_session", state=browser_state, settings=settings,
                view_range=[-6, 6, -4.5, 4.5])
 loaded = call("load_session", bytes=encoded)
 assert loaded["state"]["parameters"]["axis"] == "110"
-assert loaded["settings"]["search_index"] == 12
+assert loaded["settings"]["local_distance"] == 0.1
 manual_state = dict(browser_state)
 manual_state["manual"] = [
     {"position": point, "layer": 0, "source": "CSL",
@@ -122,13 +119,6 @@ strained_state["translations"] = fit["translations"]
 encoded_fit = call("save_session", state=strained_state, settings=settings,
                    view_range=[-6, 6, -4.5, 4.5])
 assert call("load_session", bytes=encoded_fit)["state"]["manual_strain_fit"] is not None
-near_state = dict(browser_state)
-near_state.update(angle=22, near_enabled=True, near_method="strain",
-                  near_cell=near_cells[0],
-                  deformations=[near_cells[0]["f1"], near_cells[0]["f2"]])
-encoded_near = call("save_session", state=near_state, settings=settings,
-                    view_range=[-6, 6, -4.5, 4.5])
-assert call("load_session", bytes=encoded_near)["state"]["near_cell"] is not None
 
 from dichromatic_map.crystal import projected_columns
 from dichromatic_map.matching import local_near_pairs
@@ -153,15 +143,17 @@ current_vertices = [
     for i in range(4)
 ]
 real_state = dict(browser_state)
-real_state.update(angle=22, near_enabled=True, near_method="local",
+real_state.update(angle=22, near_enabled=True,
                   near_cell=real_fit["cell"],
                   deformations=[real_fit["cell"]["f1"], real_fit["cell"]["f2"]],
                   translations=real_fit["translations"],
                   manual=current_vertices, manual_original=original_vertices,
-                  manual_fit=real_fit, manual_local_cutoff=0.05)
+                  manual_fit=real_fit, manual_unstrained_cutoff=0.05)
 encoded_real = call("save_session", state=real_state, settings=settings,
                     view_range=[-6, 6, -4.5, 4.5])
-assert call("load_session", bytes=encoded_real)["state"]["manual_strain_fit"] is not None
+loaded_fit = call("load_session", bytes=encoded_real)["state"]
+assert loaded_fit["manual_strain_fit"] is not None
+assert loaded_fit["manual_local_cutoff"] is None and loaded_fit["manual_unstrained_cutoff"] == .05
 
 # Two different grains: FCC [110] / BCC [111] with a0(alpha-Fe)/a0(gamma-Fe).
 fe = dict(lattice="FCC", axis="110", lattice2="BCC", axis2="111", ratio=2.87 / 3.59)
@@ -173,15 +165,20 @@ fe_render = call("render", **fe, angle=ks, width=12, height=9, center=[0, 0],
                  local_matching=True, local_distance=0.1)
 assert set(fe_render["local_partners"]) == {0, 1, 2}
 assert len(fe_render["coincidence_partners"]) == len(fe_render["coincidences"])
-fe_cells = call("near_search", **fe, angle=ks, percent=2, index=12)
-assert fe_cells and fe_cells[0]["max_strain"] <= 0.02
+# Manually chosen KS supercell edges in the two same-layer lattice bases.
+from dichromatic_map.cells import bases
+b1, b2 = bases(ks, ("FCC", "BCC"), ("110", "111"), fe["ratio"])
+corners = np.array([[0, 0], [1, 0], [1, 1], [0, 1]])
+polygons = [(corners @ (basis @ indices).T).tolist() for basis, indices in
+            ((b1, [[-3, -4], [2, -2]]), (b2, [[3, 0], [-1, 3]]))]
+fe_fit = call("fit_selected", **fe, angle=ks, polygons=polygons, layer=[0, 0], percent=2, rotation=0)
+assert fe_fit["residual"] < 1e-8 and 0 < fe_fit["cell"]["max_strain"] <= 0.02
 fe_state = dict(browser_state, **fe, angle=ks, symbols=fe_info["symbols"], sizes=[1, 1, 1],
-                visible_layers=[[0, 1], [0, 1, 2]], near_enabled=True, near_method="strain",
-                near_cell=fe_cells[0], deformations=[fe_cells[0]["f1"], fe_cells[0]["f2"]])
+                visible_layers=[[0, 1], [0, 1, 2]], near_enabled=True)
 fe_loaded = call("load_session", bytes=call("save_session", state=fe_state, settings=settings,
                                              view_range=[-6, 6, -4.5, 4.5]))["state"]
 assert fe_loaded["parameters"]["lattice2"] == "BCC" and fe_loaded["parameters"]["axis2"] == "111"
 assert fe_loaded["parameters"]["lattice_ratio"] == fe["ratio"]
-assert fe_loaded["near_cell"]["lattice"] == ["FCC", "BCC"]
+assert fe_loaded["near_enabled"]
 
-print("Web adapter smoke passed: geometry, CSL, near search, count, vector, strain, .dmap, FCC/BCC")
+print("Web adapter smoke passed: geometry, CSL, local matching, count, vector, strain, .dmap, FCC/BCC")

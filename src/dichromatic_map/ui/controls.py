@@ -20,8 +20,9 @@ from ..appearance import (
 )
 from ..crystal import SUPPORTED_LATTICES, layer_name
 from ..state import VIEW_SCALE_MIN, VIEW_SCALE_MAX, VIEW_SCALE_STOPS
-from ..strain import DEFAULT_STRAIN_PERCENT, DEFAULT_SEARCH_INDEX
+from ..strain import DEFAULT_STRAIN_PERCENT
 from ..matching import DEFAULT_LOCAL_DISTANCE
+from ..guides import GUIDE_FAMILIES
 
 if TYPE_CHECKING:
     from .window import DichromaticPatternWindow
@@ -366,7 +367,7 @@ class ControlDock:
         rotation_row.addWidget(self.rotation_spin)
         rotation_reset = QtWidgets.QToolButton()
         rotation_reset.setText("0°")
-        rotation_reset.clicked.connect(lambda: self.rotation_spin.setValue(0))
+        rotation_reset.clicked.connect(lambda: self.owner._on_display_rotation(0.))
         rotation_row.addWidget(rotation_reset)
         orientation_layout.addLayout(rotation_row)
         self.rotation_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
@@ -443,7 +444,7 @@ class ControlDock:
         self.cell_check = QtWidgets.QCheckBox("Show automatic cell")
         self.cell_check.setChecked(True)
         self.cell_check.setToolTip(
-            "Layer-preserving CSL / Near-CSL periodic cell, not a GB structural unit"
+            "Exact or fitted common translation cell, not a GB structural unit"
         )
         self.cell_check.toggled.connect(self.owner.plot._update_common_cell)
         self.cell_check.toggled.connect(self.owner.plot._rebuild_legend)
@@ -564,6 +565,7 @@ class ControlDock:
         )
         self.reference_axes_check.toggled.connect(self.owner._on_reference_axes_toggled)
         display_layout.addWidget(self.reference_axes_check, 4, 0, 1, 2)
+        display_layout.addWidget(self._create_guide_panel(), 5, 0, 1, 2)
         self.performance_section = CollapsibleSection(
             "PERFORMANCE", QtWidgets.QFormLayout, expanded=False
         )
@@ -724,15 +726,9 @@ class ControlDock:
         )
         near_box = self.near_section
         near_layout = near_box.content_layout
-        near_layout.addWidget(QtWidgets.QLabel("Method"))
-        self.near_method_combo = QtWidgets.QComboBox()
-        self.near_method_combo.setToolTip("Choose a Near-CSL method")
-        self.near_method_combo.addItem("Local matching · no bulk strain", "local")
-        self.near_method_combo.addItem("Homogeneous strain + periodic cell", "strain")
-        self.near_method_combo.currentIndexChanged.connect(
-            self.owner._on_near_method_changed
-        )
-        near_layout.addWidget(self.near_method_combo)
+        self.restore_imported_button = QtWidgets.QPushButton("Restore unstrained lattices")
+        self.restore_imported_button.clicked.connect(self.owner._restore_imported_cell)
+        near_layout.addWidget(self.restore_imported_button)
         self.near_button = QtWidgets.QPushButton("Enable Near-CSL")
         self.near_button.setCheckable(True)
         self.near_button.toggled.connect(self.owner._toggle_near)
@@ -750,27 +746,9 @@ class ControlDock:
             "Adjust while picking cell vertices; already selected atom pairs are preserved."
         )
         self.local_distance_spin.setEnabled(False)
-        self.local_distance_spin.valueChanged.connect(self.owner._queue_near_search)
+        self.local_distance_spin.valueChanged.connect(self.owner._queue_local_matching)
         near_form.addRow("Local pair distance", self.local_distance_spin)
-        self.strain_spin = QtWidgets.QDoubleSpinBox()
-        self.strain_spin.setRange(0.01, 10.0)
-        self.strain_spin.setValue(DEFAULT_STRAIN_PERCENT)
-        self.strain_spin.setSuffix(" %")
-        self.strain_spin.setSingleStep(0.1)
-        self.strain_spin.setToolTip("Limit on |principal stretch - 1| in each grain")
-        self.search_index_spin = QtWidgets.QSpinBox()
-        self.search_index_spin.setRange(2, 40)
-        self.search_index_spin.setValue(DEFAULT_SEARCH_INDEX)
-        near_form.addRow("Max principal strain", self.strain_spin)
-        near_form.addRow("Search index bound", self.search_index_spin)
         near_layout.addLayout(near_form)
-        for control in (self.strain_spin, self.search_index_spin):
-            control.setEnabled(False)
-            control.valueChanged.connect(self.owner._queue_near_search)
-        self.near_combo = QtWidgets.QComboBox()
-        self.near_combo.setEnabled(False)
-        self.near_combo.currentIndexChanged.connect(self.owner._select_near_cell)
-        near_layout.addWidget(self.near_combo)
         self.near_info = QtWidgets.QPlainTextEdit()
         self.near_info.setReadOnly(True)
         self.near_info.setFont(
@@ -778,9 +756,7 @@ class ControlDock:
         )
         self.near_info.setMinimumHeight(175)
         self.near_info.setPlainText(
-            "Off. Choose a method and enable Near-CSL.\n"
-            "Local: same-layer mutual nearest pairs; no atoms moved.\n"
-            "Strain: solve homogeneous strains and a common periodic cell."
+            "Off. Enable Near-CSL to mark local mutual nearest pairs without moving atoms."
         )
         near_layout.addWidget(self.near_info)
         layout.addWidget(near_box)
@@ -973,6 +949,106 @@ class ControlDock:
                     layer,
                 )
             self.layer_combo.setCurrentIndex(state.selected_layer + 1)
+
+    def _create_guide_panel(self):
+        panel = QtWidgets.QGroupBox("Crystal guides")
+        layout = QtWidgets.QVBoxLayout(panel)
+        self.guide_check = QtWidgets.QCheckBox("Show guides")
+        self.guide_check.toggled.connect(self.owner._on_guide_options)
+        layout.addWidget(self.guide_check)
+        grid = QtWidgets.QGridLayout()
+        for col, text in enumerate(("Plane family", "G1", "G2")):
+            grid.addWidget(QtWidgets.QLabel(text), 0, col)
+        self.guide_checks = [{}, {}]
+        for row, family in enumerate(GUIDE_FAMILIES, 1):
+            title = "{" + family + "}"
+            grid.addWidget(QtWidgets.QLabel(title), row, 0)
+            for grain, checks in enumerate(self.guide_checks):
+                check = QtWidgets.QCheckBox()
+                check.setAccessibleName(f"G{grain+1} {title} crystal traces")
+                # Preserve family choices across axis changes, but distinguish
+                # checked, out-of-zone families even on low-contrast Qt themes.
+                fade = QtWidgets.QGraphicsOpacityEffect(check)
+                fade.setOpacity(.3)
+                check.setGraphicsEffect(fade)
+                check.toggled.connect(self.owner._on_guide_options)
+                checks[family] = check
+                grid.addWidget(check, row, grain + 1)
+        layout.addLayout(grid)
+        self.guide_label_combo = QtWidgets.QComboBox()
+        self.guide_label_combo.addItem("Plane (hkl)", "plane")
+        self.guide_label_combo.addItem("Direction [uvw]", "direction")
+        self.guide_label_combo.currentIndexChanged.connect(self.owner._on_guide_options)
+        labels = QtWidgets.QFormLayout()
+        labels.addRow("Labels", self.guide_label_combo)
+        layout.addLayout(labels)
+        anchor = QtWidgets.QHBoxLayout()
+        self.guide_pick_button = QtWidgets.QPushButton("Pick point")
+        self.guide_pick_button.setCheckable(True)
+        self.guide_pick_button.setToolTip("Click a visible atom to snap to it, or click an empty position.")
+        self.guide_pick_button.clicked.connect(self.owner._pick_guide_anchor)
+        self.guide_origin_button = QtWidgets.QPushButton("Origin")
+        self.guide_origin_button.clicked.connect(lambda: self.owner._set_guide_anchor([0., 0.]))
+        anchor.addWidget(self.guide_pick_button)
+        anchor.addWidget(self.guide_origin_button)
+        layout.addLayout(anchor)
+        self.guide_anchor_label = QtWidgets.QLabel()
+        self.guide_anchor_label.setWordWrap(True)
+        self.guide_anchor_label.setObjectName("mutedLabel")
+        layout.addWidget(self.guide_anchor_label)
+        self.guide_align_combo = QtWidgets.QComboBox()
+        self.guide_align_combo.setPlaceholderText("Show guides or pick GB")
+        self.guide_align_combo.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        target = QtWidgets.QFormLayout()
+        target.addRow("Align", self.guide_align_combo)
+        layout.addLayout(target)
+        buttons = QtWidgets.QHBoxLayout()
+        self.guide_horizontal_button = QtWidgets.QPushButton("Horizontal")
+        self.guide_vertical_button = QtWidgets.QPushButton("Vertical")
+        for button, angle in ((self.guide_horizontal_button, 0), (self.guide_vertical_button, 90)):
+            button.clicked.connect(lambda _checked=False, a=angle: self.owner._align_guide(a))
+            button.setToolTip("Rotate the view only, preserving the physical center and misorientation.")
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+        return panel
+
+    def _sync_alignment_targets(self):
+        targets = self.owner._alignment_targets()
+        options = self.owner.state.guides
+        x, y = options["anchor"]
+        note = f"Anchor (x, y) / a₀ = ({x:.5g}, {y:.5g}) · analysis frame"
+        if options["enabled"] and not targets.keys() - {"GB"}:
+            note += "\nSelect a family containing the view axis."
+        self.guide_anchor_label.setText(note)
+        combo = self.guide_align_combo
+        previous = combo.currentText()
+        combo.clear()
+        combo.addItems(list(targets))
+        if previous in targets:
+            combo.setCurrentText(previous)
+        elif targets:
+            combo.setCurrentIndex(0)
+        for widget in (combo, self.guide_horizontal_button, self.guide_vertical_button):
+            widget.setEnabled(bool(targets))
+
+    def _sync_guide_controls(self):
+        options = self.owner.state.guides
+        available = {(item["grain"], item["family"]) for item in self.owner.plot.guide_item.catalog()}
+        for grain, checks in enumerate(self.guide_checks):
+            for family, check in checks.items():
+                with QtCore.QSignalBlocker(check):
+                    check.setChecked(family in options["families"][grain])
+                valid = (grain, family) in available
+                check.setEnabled(valid)
+                check.graphicsEffect().setEnabled(not valid)
+                check.setToolTip("" if valid else "No member contains this grain's view axis.")
+        with QtCore.QSignalBlocker(self.guide_check):
+            self.guide_check.setChecked(options["enabled"])
+        with QtCore.QSignalBlocker(self.guide_label_combo):
+            self.guide_label_combo.setCurrentIndex(self.guide_label_combo.findData(options["label"]))
+        self._sync_alignment_targets()
 
     def _create_appearance_panel(self):
         panel = QtWidgets.QWidget()

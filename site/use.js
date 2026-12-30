@@ -5,7 +5,11 @@ const canvas = $("map");
 const ctx = canvas.getContext("2d");
 const identity = () => [[[1, 0], [0, 1]], [[1, 0], [0, 1]]];
 const clone = (x) => JSON.parse(JSON.stringify(x));
+const defaultGuides = () => ({
+  enabled: false, families: [["100", "111"], ["100", "111"]], label: "plane", anchor: [0, 0],
+});
 const state = {
+  guides: defaultGuides(),
   lattice: "FCC", axis: "110", angle: 38.94244126898139,
   // Grain 2 repeats grain 1 while these are null (a homophase bicrystal).
   lattice2: null, axis2: null, ratio: 1,
@@ -15,7 +19,7 @@ const state = {
   colors: ["#1677d2", "#e35d35"], symbols: ["o", "d"], sizes: [1, 1],
   mode: "idle", boundary: [], atoms: [], axialRepeat: 0,
   regions: [true, true, true, true], referenceAxes: true,
-  nearEnabled: false, nearMethod: "local", nearSolutions: [], nearCell: null,
+  nearEnabled: false, nearCell: null,
   deformations: identity(), translations: [[0, 0], [0, 0]],
   grainDisplacements: [[], []], translationCorners: [],
   manual: [], manualLocalCutoff: null, manualFit: null, manualOriginal: null,
@@ -29,14 +33,12 @@ let retryInFlight = false;
 let callNumber = 0;
 const awaiting = new Map();
 let renderGeneration = 0;
-let nearGeneration = 0;
 let analysisGeneration = 0;
 let geometryGeneration = 0;
 const analysisRequests = new Map();
 let vectorReading;
 let vectorPending;
 let renderTimer;
-let nearTimer;
 let drawFrame;
 let canvasMetrics;
 let transformCache;
@@ -127,9 +129,9 @@ function retireWorker(error) {
   releaseAngleDrag();
   workerFailure = error;
   worker?.terminate();
-  renderGeneration++; geometryGeneration++; nearGeneration++;
+  renderGeneration++; geometryGeneration++;
   invalidateAnalyses();
-  clearTimeout(renderTimer); clearTimeout(nearTimer);
+  clearTimeout(renderTimer);
   renderError = error; renderPending?.finish();
   const pending = [...awaiting.values()]; awaiting.clear();
   pending.forEach(item => item.reject(error));
@@ -266,12 +268,15 @@ function sameCrystal(parameters) {
   const current = crystalParameters();
   return ["lattice", "axis", "lattice2", "axis2", "ratio"].every(key => parameters[key] === current[key]);
 }
+function localMatchingActive() {
+  return state.nearEnabled && !state.nearCell && !state.manualFit;
+}
 function currentRenderParameters() {
   return {
     ...crystalParameters(), angle: state.angle,
     deformations: state.deformations, translations: state.translations,
     grain_displacements: state.grainDisplacements,
-    local_matching: state.nearEnabled && state.nearMethod === "local",
+    local_matching: localMatchingActive(),
     local_distance: Number($("local-distance").value),
   };
 }
@@ -328,6 +333,7 @@ function previewVisibleData() {
   preview.revision = ++visibleRevision;
   preview.coverageComplete = true;
   preview.reference_axes = [];
+  preview.guides = [];
   const {cosine, sine, cx, cy, ox, oy, width, height, rect: r} = transform;
   for (let grain = 0; grain < 2; grain++) {
     const radians = (1 - 2 * grain) * (state.angle - preview.angle) * Math.PI / 360;
@@ -340,6 +346,12 @@ function previewVisibleData() {
     const b10 = s * inv[0] + c * inv[2], b11 = s * inv[1] + c * inv[3];
     const a00 = f[0][0] * b00 + f[0][1] * b10, a01 = f[0][0] * b01 + f[0][1] * b11;
     const a10 = f[1][0] * b00 + f[1][1] * b10, a11 = f[1][0] * b01 + f[1][1] * b11;
+    // The line direction follows the atoms' linear map, with no translation.
+    for (const guide of preview.source.guides || []) {
+      if (guide.grain !== grain) continue;
+      const [x, y] = guide.vector;
+      preview.guides.push({...guide, vector: [a00*x + a01*y, a10*x + a11*y]});
+    }
     const det = a00 * a11 - a01 * a10, coverage = preview.coverage;
     for (const dx of [-width / 2, width / 2]) for (const dy of [-height / 2, height / 2]) {
       const mx = cosine * (cx + dx) + sine * (cy + dy) - shift[0];
@@ -374,7 +386,7 @@ function previewVisibleData() {
 }
 function visibleData() {
   const transform = viewTransform();
-  const selection = `${[...state.visibleLayers[0]]}|${[...state.visibleLayers[1]]}|${state.boundary.flat()}|${state.regions}|${state.nearEnabled}|${state.nearMethod}`;
+  const selection = `${[...state.visibleLayers[0]]}|${[...state.visibleLayers[1]]}|${state.boundary.flat()}|${state.regions}|${localMatchingActive()}`;
   if (visibilityCache?.pattern === pattern && visibilityCache.transform === transform &&
       visibilityCache.selection === selection) return visibilityCache;
   const {DenseRows, SelectedRows} = window.DichromaticRenderData;
@@ -399,6 +411,7 @@ function visibleData() {
   data.points = [data.atoms[0].points, data.atoms[1].points];
   data.csl = data.cslMarkers.points; data.local = data.localMarkers.points;
   data.layerCounts.clear(); data.maxLocalSeparation = 0;
+  data.minLocalSeparation = Infinity; data.totalLocalSeparation = 0;
   const r = transform.rect;
   const {cosine, sine, cx, cy, ox, oy, width, height} = transform;
   for (let grain = 0; grain < 2; grain++) {
@@ -441,7 +454,7 @@ function visibleData() {
   }
   const local = data.localMarkers, pairs = local.rows.flat;
   local.count = 0;
-  if (state.nearEnabled && state.nearMethod === "local") {
+  if (localMatchingActive()) {
     const localCandidates = local.spatial?.queryViewport(transform);
     const localLength = localCandidates?.length ?? local.rows.length;
     for (let cursor = 0; cursor < localLength; cursor++) {
@@ -461,7 +474,10 @@ function visibleData() {
         local.y[at] = oy - (sine * ax + cosine * ay - cy) * r.height / height;
         local.x2[at] = ox + (cosine * bx - sine * by - cx) * r.width / width;
         local.y2[at] = oy - (sine * bx + cosine * by - cy) * r.height / height;
-        data.maxLocalSeparation = Math.max(data.maxLocalSeparation, Math.hypot(ax - bx, ay - by));
+        const distance = Math.hypot(ax - bx, ay - by);
+        data.maxLocalSeparation = Math.max(data.maxLocalSeparation, distance);
+        data.minLocalSeparation = Math.min(data.minLocalSeparation, distance);
+        data.totalLocalSeparation += distance;
       }
     }
   }
@@ -653,7 +669,10 @@ function drawVector(context) {
 function clippedBoundary() {
   if (state.boundary.length !== 2) return null;
   const first = screen(state.boundary[0]), second = screen(state.boundary[1]);
-  const direction = [second[0] - first[0], second[1] - first[1]];
+  return clippedLine(first, [second[0] - first[0], second[1] - first[1]]);
+}
+function clippedLine(first, direction) {
+  if (Math.hypot(...direction) < 1e-10) return null;
   const r = plotRect();
   const limits = [[r.left, r.left + r.width], [r.top, r.top + r.height]];
   let start = -Infinity, end = Infinity;
@@ -668,6 +687,62 @@ function clippedBoundary() {
   }
   if (start >= end) return null;
   return [start, end].map(t => [first[0] + t * direction[0], first[1] + t * direction[1]]);
+}
+// Trace directions come from the shared crystallography core. The anchor is
+// one point in the analysis plane, independent of either grain's translation.
+function selectedGuides(guides) {
+  return (guides || []).filter(g => state.guides.families[g.grain].includes(g.family));
+}
+function guideLines() {
+  if (!state.guides.enabled) return [];
+  const guides = currentPattern() ? pattern.guides : previewVisibleData()?.guides;
+  const origin = screen(state.guides.anchor), lines = [], r = plotRect();
+  for (const guide of selectedGuides(guides)) {
+    const [x, y] = rotate(guide.vector, state.displayRotation);
+    const ends = clippedLine(origin, [x * r.width / state.width, -y * r.height / state.height]);
+    if (!ends) continue;
+    // Opposite ends for coincident G1/G2 traces, regardless of vector sign.
+    if (((Math.abs(x) >= Math.abs(y) ? x : y) > 0) === (guide.grain === 0)) ends.reverse();
+    lines.push({guide, ends});
+  }
+  return lines;
+}
+function drawGuideLines(context, lines) {
+  if (!lines.length) return;
+  context.save();
+  context.lineWidth = 1.4; context.globalAlpha = .78; context.setLineDash([6, 4]);
+  for (const {guide, ends} of lines) {
+    context.strokeStyle = state.colors[guide.grain];
+    context.lineDashOffset = guide.grain * 5;
+    context.beginPath(); context.moveTo(...ends[0]); context.lineTo(...ends[1]); context.stroke();
+  }
+  context.restore();
+}
+function drawGuideLabels(context, lines, r) {
+  if (!lines.length) return;
+  const occupied = [{left:48, top:48, width:300, height:80}];
+  if (state.referenceAxes) occupied.push(referenceAxesBounds(r));
+  context.save(); context.font = "bold 11px Arial";
+  context.textAlign = "left"; context.textBaseline = "middle";
+  for (const {guide, ends} of lines) {
+    const text = guide[state.guides.label], width = (context.measureText(text)?.width ?? text.length * 6) + 8;
+    const height = 17;
+    // Try both edges and then slide inward along the trace to avoid crowding.
+    for (const t of [0, 1, .1, .9, .2, .8, .3, .7]) {
+      const x = ends[0][0] * (1-t) + ends[1][0] * t;
+      const y = ends[0][1] * (1-t) + ends[1][1] * t;
+      const left = Math.max(r.left+3, Math.min(x - width/2, r.left+r.width-width-3));
+      const top = Math.max(r.top+3, Math.min(y - height/2, r.top+r.height-height-3));
+      if (occupied.some(b => left < b.left+b.width+2 && left+width+2 > b.left &&
+                            top < b.top+b.height+2 && top+height+2 > b.top)) continue;
+      occupied.push({left, top, width, height});
+      context.fillStyle = "#ffffffef"; context.fillRect(left, top, width, height);
+      context.fillStyle = state.colors[guide.grain];
+      context.fillText(text, left+4, top+height/2);
+      break;
+    }
+  }
+  context.restore();
 }
 function drawBoundary(context) {
   const ends = clippedBoundary();
@@ -742,7 +817,10 @@ function draw() {
   ctx.beginPath();
   ctx.rect(r.left, r.top, r.width, r.height);
   ctx.clip();
+  const guides = guideLines();
+  drawGuideLines(ctx, guides);
   drawAtoms(ctx);
+  drawGuideLabels(ctx, guides, r);
   if (state.showCell) {
     const cell = state.nearCell || (currentPattern() ? pattern?.exact_cell : null);
     if (cell) drawPolygon(ctx, cellCorners(cell), "#0d9fa1", [7, 4]);
@@ -892,6 +970,7 @@ function drawPlotLegend(context, entries = plotLegendEntries()) {
 function updateSummary() {
   updateTranslationControls();
   if (!metadata) return;
+  updateGuideControls();
   for (const [id, mode] of [["pick-gb","boundary"],["pick-vector","vector"],["pick-cell","cell"]]) {
     $(id).classList.toggle("selected", state.mode === mode);
   }
@@ -911,29 +990,29 @@ function updateSummary() {
   $("gb-options").classList.toggle("hidden", state.boundary.length !== 2);
   $("near-toggle").textContent = state.nearEnabled ? "Disable Near-CSL" : "Enable Near-CSL";
   $("near-toggle").classList.toggle("selected", state.nearEnabled);
-  $("near-toggle").disabled = !!state.manualFit;
-  $("near-method").disabled = !!state.manualFit;
+  const imported = state.nearCell && !state.manualFit;
+  $("near-toggle").disabled = !!state.manualFit || !!imported;
+  $("restore-imported").hidden = !imported;
   $("pick-cell").disabled = !!state.manualFit;
+  $("manual-strain").disabled = $("manual-rotation").disabled = !!state.manualFit;
   $("undo-cell").disabled = !!state.manualFit || !state.manual.length;
   $("clear-cell").disabled = !!state.manualFit || !state.manual.length;
-  $("run-search").classList.toggle("hidden", !state.nearEnabled || state.nearMethod !== "strain");
-  $("run-search").disabled = uniformStrainBlocked();
-  $("local-distance").disabled = !state.nearEnabled || state.nearMethod !== "local";
-  $("strain-percent").disabled = !state.nearEnabled || state.nearMethod !== "strain";
-  $("search-index").disabled = !state.nearEnabled || state.nearMethod !== "strain";
-  $("local-distance").closest("label").classList.toggle("hidden", state.nearMethod !== "local");
-  $("strain-percent").closest("label").classList.toggle("hidden", state.nearMethod !== "strain");
-  $("search-index").closest("label").classList.toggle("hidden", state.nearMethod !== "strain");
-  $("near-results").classList.toggle("hidden", !state.nearSolutions.length);
-  if (state.nearEnabled && state.nearMethod === "local" && currentPattern() && pattern?.local) {
-    const visible = visibleData();
-    $("near-info").textContent = `${homophase ? "Local same-layer mutual nearest pairs" : "Mutual nearest projected columns (any G1/G2 layers)"}\nVisible pairs: ${visible.localMarkers.count}\nMaximum visible separation: ${visible.localMarkers.count ? visible.maxLocalSeparation.toFixed(5) : "—"} a₀\nOriginal atom positions retained.`;
-  }
+  $("local-distance").disabled = !localMatchingActive();
+  const nearInfo = $("near-info");
+  if (imported) nearInfo.textContent = "Imported periodic cell. Restore the unstrained lattices before local matching.";
+  else if (state.manualFit) nearInfo.textContent = "Local cell · bulk strain applied.";
+  else if (!state.nearEnabled) nearInfo.textContent = "Off. Enable Near-CSL for local matching.";
+  else if (currentPattern() && pattern?.local) {
+    const visible = visibleData(), count = visible.localMarkers.count;
+    const stats = count ? [visible.minLocalSeparation, visible.totalLocalSeparation / count,
+      visible.maxLocalSeparation].map(d => d.toFixed(5)).join(" / ") : "—";
+    nearInfo.textContent = `${homophase ? "Local same-layer mutual nearest pairs" : "Mutual nearest projected columns (any G1/G2 layers)"}\nVisible pairs: ${count}\nd/a₀ min / mean / max: ${stats}\nCurrent atom positions retained.`;
+  } else nearInfo.textContent = "Updating local matches…";
   $("fit-cell").disabled = !(state.nearCell || (currentPattern() ? pattern?.exact_cell : null));
   $("complete-cell").disabled = uniformStrainBlocked() || !(state.manual.length === 2 || state.manual.length === 3);
   $("fit-manual").disabled = !state.manual.length;
   $("apply-strain").disabled = uniformStrainBlocked() || state.manual.length !== 4 ||
-    (!state.nearEnabled || state.nearMethod !== "local") && !state.manualFit ||
+    !state.nearEnabled && !state.manualFit ||
     !state.manual.some(v => v.source !== "CSL") && !state.manualFit;
   $("apply-strain").textContent = state.manualFit ? "Restore original local structure" : "Apply bulk strain to selected cell";
   $("manual-info").textContent = state.manual.length
@@ -1029,10 +1108,9 @@ function applyMetadata(reset, result) {
 }
 function resetSelections() {
   invalidateAnalyses();
-  cancelNearSearch();
   state.boundary = []; state.atoms = []; state.manual = [];
   state.manualLocalCutoff = null; state.manualFit = null; state.manualOriginal = null;
-  state.nearCell = null; state.nearSolutions = [];
+  state.nearCell = null;
   state.deformations = identity(); state.translations = [[0, 0], [0, 0]];
   state.grainDisplacements = [[], []]; state.translationCorners = [];
   resetTranslationEditor();
@@ -1071,7 +1149,7 @@ function syncCrystalControls() {
 }
 async function changeGeometry() {
   const generation = ++geometryGeneration;
-  invalidateAnalyses(); cancelNearSearch();
+  invalidateAnalyses();
   try {
     const crystal = requestedCrystal();
     const next = await request("metadata", crystal);
@@ -1081,7 +1159,6 @@ async function changeGeometry() {
     state.ratio = next.homophase ? 1 : next.scale;
     resetSelections();
     await loadMetadata(true, next);
-    if (state.nearEnabled && state.nearMethod === "strain") searchNear();
   } catch (error) { if (generation === geometryGeneration) fail(error); }
 }
 function changeAngle(value) {
@@ -1096,7 +1173,6 @@ function changeAngle(value) {
   rebuildPreset(); updateSummary(); scheduleDraw();
   if (angleSliderDragging) { setStatus("Rotating grains…"); return; }
   renderRequest();
-  if (state.nearEnabled && state.nearMethod === "strain") searchNear();
 }
 function beginAngleDrag(event) {
   if (angleSliderDragging || event.button > 0 || event.isPrimary === false) return;
@@ -1119,7 +1195,6 @@ function finishAngleDrag(event) {
   if (event?.pointerId !== undefined && event.pointerId !== angleDragFinished?.pointerId) return;
   if (!releaseAngleDrag()) return;
   renderRequest();
-  if (state.nearEnabled && state.nearMethod === "strain") searchNear();
 }
 function setMode(mode) {
   if (mode === "cell" && state.manualFit) return setStatus("Restore the local structure before editing cell vertices.");
@@ -1128,7 +1203,7 @@ function setMode(mode) {
   state.mode = state.mode === mode ? "idle" : mode;
   if (state.mode === "boundary") state.boundary = [];
   if (state.mode === "vector") { state.atoms = []; $("vector-annotation").hidden = true; }
-  if (state.mode === "cell") { state.manual = []; $("manual-info").dataset.count = ""; }
+  if (state.mode === "cell") { state.manual = []; state.manualLocalCutoff = null; $("manual-info").dataset.count = ""; }
   if (state.mode === "translate") {
     clearTranslationSelection(false); state.mode = "translate"; setTranslationInputs([0, 0]);
   } else if (previous === "translate") clearTranslationSelection(false);
@@ -1136,14 +1211,15 @@ function setMode(mode) {
     $(id).classList.toggle("selected", state.mode === value);
   }
   draw(); updateSummary();
-  setStatus(({idle:"Ready · choose an interaction tool",boundary:"Pick B1, then B2 on visible atoms",vector:"Pick P1, then P2 on visible atoms",cell:"Pick four same-layer CSL or near-pair markers",translate:"Drag a rectangle or click two opposite corners · Esc cancels · all axial layers will move"})[state.mode]);
+  setStatus(({idle:"Ready · choose an interaction tool",guide:"Click a visible atom or any point to place the guides · Esc cancels",boundary:"Pick B1, then B2 on visible atoms",vector:"Pick P1, then P2 on visible atoms",cell:"Pick four same-layer CSL or near-pair markers",translate:"Drag a rectangle or click two opposite corners · Esc cancels · all axial layers will move"})[state.mode]);
 }
 function hasGrainDisplacements() {
   return state.grainDisplacements.some(operations => operations.length);
 }
 function uniformStrainBlocked() {
   if (hasGrainDisplacements()) return true;
-  if (state.manualFit || state.nearCell) return false;
+  if (state.manualFit) return false;
+  if (state.nearCell) return true;
   return state.deformations.some(f => f.some((row, i) => row.some((value, j) => Math.abs(value - (i === j ? 1 : 0)) > 1e-12))) ||
     state.translations.some(delta => delta.some(value => Math.abs(value) > 1e-12));
 }
@@ -1244,27 +1320,23 @@ function updateTranslationControls() {
   if (bounds) lines.push(`Rectangle: x ${bounds[0].toFixed(4)}…${bounds[1].toFixed(4)}, y ${bounds[2].toFixed(4)}…${bounds[3].toFixed(4)} a₀`);
   if (translationSelection) lines.push(`Rectangle shift from its initial position: (${translationSelection.target.join(", ")}) a₀`);
   else if (state.mode === "translate") lines.push(state.translationCorners.length ? "Move to preview, then click the opposite corner. Esc cancels." : "Drag a rectangle or click its first corner. Esc cancels.");
-  if (hasGrainDisplacements()) lines.push("Reset moves to use uniform-strain fitting or periodic cell search.");
+  if (hasGrainDisplacements()) lines.push("Reset moves to use uniform-strain fitting.");
   else if (uniformStrainBlocked()) lines.push("A prior strained/translated base remains. Change the angle or lattice to reset it before periodic strain analysis.");
   $("translation-info").textContent = lines.join("\n");
 }
 function invalidateMovedGeometry() {
-  invalidateAnalyses(); cancelNearSearch(); geometryGeneration++;
+  invalidateAnalyses(); geometryGeneration++;
   anglePreview = undefined;
   state.atoms = []; state.manual = [];
   state.manualLocalCutoff = null; state.manualFit = null; state.manualOriginal = null;
-  state.nearCell = null; state.nearSolutions = [];
+  state.nearCell = null;
   translationPreview = null; translationPointer = undefined; state.mode = "idle";
   // Manual moves compose after the current uniform F/t. Preserve that
   // physical baseline even after discarding its old fitted-cell metadata.
-  if (state.nearMethod === "strain") {
-    state.nearMethod = "local"; $("near-method").value = "local";
-  }
   $("manual-info").dataset.count = "";
   $("vector-annotation").hidden = true;
   $("vector-readout").textContent = "";
   $("strain-info").classList.add("hidden");
-  $("near-results").replaceChildren(); $("near-info").textContent = "";
   updateSummary(); renderRequest();
 }
 function translateGrain(local = false) {
@@ -1412,8 +1484,6 @@ function invalidateAnalyses() {
 function analysisInputs(kind) {
   const geometry = {angle:state.angle, ...crystalParameters(),
     grain_displacements:state.grainDisplacements, custom_base:uniformStrainBlocked()};
-  if (kind === "near") return {...geometry,
-    percent:Number($("strain-percent").value), index:Number($("search-index").value)};
   if (kind === "vector") return {...geometry, atoms:state.atoms,
     axial_repeat:state.axialRepeat, deformations:state.deformations};
   if (kind === "count") return {...geometry, polygons:manualPolygons(),
@@ -1470,12 +1540,26 @@ async function countManual() {
     updateSummary(); setStatus("Manual cell counted");
   } catch (error) {
     if (!analysisCurrent(token)) return;
-    state.manual.pop();
-    state.mode = "cell";
+    if (state.manualFit) {
+      // Counting is independent of a valid fit. Preserve its four vertices
+      // so the user can restore the original structure even after an error.
+      $("manual-info").dataset.count = "Count unavailable.";
+    } else {
+      state.manual.pop();
+      state.mode = "cell";
+    }
     draw(); updateSummary(); fail(error);
   }
 }
 async function selectAt(x, y) {
+  if (state.mode === "guide") {
+    if (!currentPattern()) return setStatus("Wait for the current atom positions before placing guides.");
+    const r = plotRect();
+    if (x < r.left || x > r.left + r.width || y < r.top || y > r.top + r.height) return;
+    state.guides.anchor = nearestAtom(x, y)?.position ?? modelFromScreen(x, y);
+    setMode("idle");
+    return;
+  }
   if (state.mode === "translate") {
     if (!currentPattern()) return setStatus("Wait for the current atom positions before selecting a rectangle.");
     const r = plotRect();
@@ -1637,7 +1721,7 @@ async function toggleSelectedStrain() {
     state.deformations = identity(); state.translations = [[0, 0], [0, 0]];
     resetTranslationEditor();
     state.nearCell = null; $("strain-info").classList.add("hidden");
-    renderRequest(); await countManual(); updateSummary();
+    updateSummary(); renderRequest(); await countManual();
     setStatus("Original local structure restored");
     return;
   }
@@ -1646,7 +1730,7 @@ async function toggleSelectedStrain() {
   try {
     const fit = await request("fit_selected", token.inputs);
     if (!analysisCurrent(token)) return;
-    invalidateAnalyses(); cancelNearSearch();
+    invalidateAnalyses();
     state.manualOriginal = clone(state.manual);
     state.manualFit = fit; state.nearCell = fit.cell;
     state.boundary = []; state.atoms = []; $("vector-annotation").hidden = true;
@@ -1660,55 +1744,8 @@ async function toggleSelectedStrain() {
     });
     $("strain-info").classList.remove("hidden");
     $("strain-info").textContent = fit.readout || `Applied selected-cell strain\nMax principal strain: ${(fit.cell.max_strain * 100).toFixed(6)}%`;
-    renderRequest(); await countManual(); updateSummary();
+    updateSummary(); renderRequest(); await countManual();
   } catch (error) { if (analysisCurrent(token)) fail(error); }
-}
-function applyNearCell(index) {
-  if (uniformStrainBlocked()) return setStatus("Reset grain moves and any prior strained base before applying a periodic strained cell.");
-  const cell = state.nearSolutions[index];
-  if (!cell) return;
-  invalidateAnalyses();
-  state.boundary = []; state.atoms = []; state.manual = [];
-  state.nearCell = cell;
-  state.deformations = [cell.f1, cell.f2]; state.translations = [[0, 0], [0, 0]];
-  resetTranslationEditor();
-  $("near-info").textContent = cell.readout || `${cell.label}\nG1 F = ${JSON.stringify(cell.f1)}\nG2 F = ${JSON.stringify(cell.f2)}`;
-  renderRequest(); updateSummary();
-}
-function cancelNearSearch() {
-  nearGeneration++;
-  clearTimeout(nearTimer);
-  postToWorker({type: "cancel", action: "near_search"});
-}
-function searchNear() {
-  cancelNearSearch();
-  if (uniformStrainBlocked()) return setStatus("Reset grain moves and any prior strained base before searching periodic strained cells. Local matching remains available.");
-  if (!state.nearEnabled || state.nearMethod !== "strain") return;
-  invalidateAnalyses();
-  const generation = nearGeneration;
-  state.nearCell = null; state.nearSolutions = [];
-  state.deformations = identity(); state.translations = [[0, 0], [0, 0]];
-  resetTranslationEditor();
-  state.boundary = []; state.atoms = []; state.manual = [];
-  $("vector-annotation").hidden = true;
-  renderRequest(); updateSummary();
-  $("near-info").textContent = "Waiting for the current angle…";
-  const token = beginAnalysis("near");
-  nearTimer = setTimeout(async () => {
-    try {
-      if (generation !== nearGeneration || !analysisCurrent(token)) return;
-      setStatus("Searching strained periodic cells locally…");
-      $("near-info").textContent = "Searching compatible periodic cells in the browser worker…";
-      const result = await request("near_search", token.inputs);
-      if (generation !== nearGeneration || !analysisCurrent(token) || !state.nearEnabled || state.nearMethod !== "strain") return;
-      state.nearSolutions = result;
-      $("near-results").replaceChildren();
-      result.forEach((cell, i) => $("near-results").add(new Option(cell.label, String(i))));
-      if (result.length) applyNearCell(0);
-      else $("near-info").textContent = "No compatible cell found within this bounded search. Increase the index or strain limit.";
-      updateSummary(); setStatus(result.length ? "Strained common cells ready" : "No strained common cell found");
-    } catch (error) { if (generation === nearGeneration && analysisCurrent(token)) fail(error); }
-  }, 150);
 }
 function downloadBlob(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -1831,13 +1868,15 @@ function sessionState() {
   return {
     lattice: state.lattice, axis: state.axis, angle: state.angle, a0: state.a0,
     lattice2: state.lattice2, axis2: state.axis2, ratio: state.ratio,
-    mode: state.mode, display_rotation: state.displayRotation,
+    guides: state.guides, mode: state.mode === "guide" ? "idle" : state.mode, display_rotation: state.displayRotation,
     reference_axes: state.referenceAxes, colors: state.colors, symbols: state.symbols,
     sizes: state.sizes, selected_layer: -1,
     visible_layers: state.visibleLayers.map(set => Array.from(set).sort((a, b) => a - b)),
     boundary: state.boundary, atoms: state.atoms, manual: state.manual,
-    manual_local_cutoff: state.manualLocalCutoff, axial_repeat: state.axialRepeat,
-    near_enabled: state.nearEnabled, near_method: state.nearMethod,
+    manual_local_cutoff: state.manualFit ? null : state.manualLocalCutoff,
+    manual_unstrained_cutoff: state.manualFit ? state.manualLocalCutoff : null,
+    axial_repeat: state.axialRepeat,
+    near_enabled: state.nearEnabled,
     near_cell: state.nearCell, deformations: state.deformations,
     translations: state.translations, grain_displacements: state.grainDisplacements, manual_fit: state.manualFit,
     manual_original: state.manualOriginal,
@@ -1848,8 +1887,6 @@ function sessionSettings() {
     region_states: state.regions, manual_visible: $("count-visible").checked,
     show_common_cell: state.showCell,
     local_distance: Number($("local-distance").value),
-    strain_percent: Number($("strain-percent").value),
-    search_index: Number($("search-index").value),
     manual_strain_percent: Number($("manual-strain").value),
     manual_rotation_deg: Number($("manual-rotation").value),
   };
@@ -1870,7 +1907,7 @@ async function saveSession() {
 }
 async function importSession(file) {
   if (!file) return;
-  invalidateAnalyses(); cancelNearSearch(); geometryGeneration++;
+  invalidateAnalyses(); geometryGeneration++;
   const token = beginAnalysis("import");
   try {
     const dataUrl = await new Promise((resolve, reject) => {
@@ -1892,6 +1929,7 @@ async function importSession(file) {
     state.ratio = nextMetadata.homophase ? 1 : nextMetadata.scale;
     $("heterophase").checked = !nextMetadata.homophase;
     state.displayRotation = raw.display_rotation_deg; state.referenceAxes = raw.show_reference_axes;
+    state.guides = raw.guides ?? defaultGuides();
     state.colors = raw.grain_colors; state.symbols = raw.layer_symbols;
     state.sizes = raw.layer_size_scales;
     state.visibleLayers = raw.visible_grain_layers.map(layers => new Set(layers));
@@ -1902,10 +1940,14 @@ async function importSession(file) {
     state.manual = vertices(raw.manual_vertices);
     state.manualOriginal = raw.manual_unstrained_vertices === null ? null : vertices(raw.manual_unstrained_vertices);
     state.manualFit = raw.manual_strain_fit;
-    state.manualLocalCutoff = raw.manual_local_cutoff;
+    // The cutoff describes the original near pairs, not the aligned CSL
+    // vertices. Older browser files may also store it with the latter.
+    state.manualLocalCutoff = state.manualFit
+      ? raw.manual_unstrained_cutoff ?? raw.manual_local_cutoff
+      : raw.manual_local_cutoff;
     state.axialRepeat = raw.axial_repeat;
-    state.nearEnabled = raw.near_enabled; state.nearMethod = raw.near_method;
-    state.nearCell = raw.near_cell; state.nearSolutions = raw.near_cell ? [raw.near_cell] : [];
+    state.nearEnabled = raw.near_enabled;
+    state.nearCell = raw.near_cell;
     state.deformations = raw.deformations; state.translations = raw.translations;
     state.grainDisplacements = clone(raw.grain_displacements || [[], []]); state.translationCorners = [];
     resetTranslationEditor();
@@ -1915,20 +1957,14 @@ async function importSession(file) {
     $("vector-annotation").hidden = true;
     $("vector-readout").textContent = "";
     $("manual-info").dataset.count = "";
-    $("near-results").replaceChildren();
-    if (state.nearCell) $("near-results").add(new Option(state.nearCell.label || "Imported cell", "0"));
-    $("near-info").textContent = state.nearCell ? state.nearCell.readout || "Imported common cell" : "";
     $("strain-info").classList.toggle("hidden", !state.manualFit);
     $("strain-info").textContent = state.manualFit ? state.manualFit.readout || "Imported selected-cell strain" : "";
     applyMetadata(false, nextMetadata);
     $("g1-color").value = state.colors[0]; $("g2-color").value = state.colors[1];
-    $("near-method").value = state.nearMethod;
     $("reference-axes").checked = state.referenceAxes;
     $("show-cell").checked = state.showCell;
     $("count-visible").checked = loaded.settings.manual_visible;
     $("local-distance").value = loaded.settings.local_distance;
-    $("strain-percent").value = loaded.settings.strain_percent;
-    $("search-index").value = loaded.settings.search_index;
     $("manual-strain").value = loaded.settings.manual_strain_percent;
     $("manual-rotation").value = loaded.settings.manual_rotation_deg;
     $("axial-repeat").value = state.axialRepeat;
@@ -2054,6 +2090,98 @@ $("center-view").addEventListener("click", centerView);
 $("fit-view").addEventListener("click", centerView);
 $("zoom-in").addEventListener("click", () => { state.scale = Math.max(.1,state.scale / 1.25); $("field-slider").value = state.scale; updateSummary(); renderRequest(); });
 $("zoom-out").addEventListener("click", () => { state.scale = Math.min(5,state.scale * 1.25); $("field-slider").value = state.scale; updateSummary(); renderRequest(); });
+function alignmentTargets() {
+  const targets = new Map();
+  if (state.guides.enabled && currentPattern()) {
+    for (const {grain, plane, direction, vector} of selectedGuides(pattern.guides)) {
+      targets.set(`G${grain + 1} ${plane} ${direction}`, vector);
+    }
+  }
+  if (state.boundary.length === 2) {
+    const [a, b] = state.boundary;
+    const vector = [b[0] - a[0], b[1] - a[1]];
+    if (Math.hypot(...vector) > 1e-10) targets.set("GB", vector);
+  }
+  return targets;
+}
+function updateAlignmentTargets() {
+  const select = $("align-target"), targets = alignmentTargets();
+  const labels = Array.from(targets.keys());
+  const signature = JSON.stringify(labels);
+  if (select.dataset.targets !== signature) {
+    select.dataset.targets = signature;
+    select.replaceChildren(...labels.map(label => new Option(label, label)));
+    // Preserve a chosen trace across redraws, even while new atoms load.
+    select.value = targets.has(select.dataset.preferred) ? select.dataset.preferred : labels[0] || "";
+  }
+  select.disabled = $("align-horizontal").disabled = $("align-vertical").disabled = !labels.length;
+}
+function alignView(targetDegrees) {
+  const vector = alignmentTargets().get($("align-target").value);
+  if (!vector) return;
+  // Lines are unoriented. Choose the shortest turn, breaking ±90° ties
+  // toward -90° even when the transformed coordinates carry roundoff.
+  const current = state.displayRotation;
+  const raw = targetDegrees - Math.atan2(vector[1], vector[0]) * 180 / Math.PI - current;
+  const delta = raw - 180 * Math.floor((raw + 90 + 1e-10) / 180);
+  state.center = rotate(state.center, delta);
+  rotationChanged((current + delta + 540) % 360 - 180);
+}
+$("align-target").addEventListener("change", event => {
+  event.target.dataset.preferred = event.target.value;
+});
+$("align-horizontal").addEventListener("click", () => alignView(0));
+$("align-vertical").addEventListener("click", () => alignView(90));
+const guideFamilies = ["100", "110", "111", "112"];
+function updateGuideControls() {
+  updateAlignmentTargets();
+  const {enabled, label, anchor, families} = state.guides;
+  $("show-guides").checked = enabled;
+  $("guide-label").value = label;
+  $("pick-guide").classList.toggle("selected", state.mode === "guide");
+  $("guide-anchor").textContent = `Anchor (x, y) / a₀: (${anchor.map(x => x.toFixed(4)).join(", ")})`;
+  const guides = currentPattern() ? pattern.guides : null;
+  $("guide-hint").textContent = enabled && guides && !selectedGuides(guides).length
+    ? "Select a family containing the view axis."
+    : "Only planes containing each grain’s view axis are shown.";
+  for (const grain of [0, 1]) {
+    for (const family of guideFamilies) {
+      const input = $(`guide-${grain}-${family}`);
+      const available = !guides || guides.some(g => g.grain === grain && g.family === family);
+      input.checked = families[grain].includes(family);
+      input.title = available ? "" : "No plane of this family contains the view axis.";
+      input.disabled = !available;
+    }
+  }
+}
+for (const grain of [0, 1]) {
+  for (const family of guideFamilies) {
+    const input = $(`guide-${grain}-${family}`);
+    input.addEventListener("change", () => {
+      const families = state.guides.families[grain];
+      state.guides.families[grain] = guideFamilies.filter(f => f === family ? input.checked : families.includes(f));
+      updateGuideControls(); draw();
+    });
+  }
+}
+$("show-guides").addEventListener("change", () => {
+  state.guides.enabled = $("show-guides").checked;
+  if (!state.guides.enabled && state.mode === "guide") setMode("idle");
+  updateGuideControls(); draw();
+});
+$("guide-label").addEventListener("change", () => {
+  state.guides.label = $("guide-label").value;
+  draw();
+});
+$("pick-guide").addEventListener("click", () => {
+  state.guides.enabled = true;
+  setMode("guide");
+});
+$("guide-origin").addEventListener("click", () => {
+  state.guides.anchor = [0, 0];
+  if (state.mode === "guide") setMode("idle");
+  updateGuideControls(); draw();
+});
 function setReferenceAxes(visible) {
   state.referenceAxes = visible;
   $("reference-axes").checked = visible;
@@ -2083,49 +2211,29 @@ $("reset-appearance").addEventListener("click", () => {
   $("g1-color").value = state.colors[0]; $("g2-color").value = state.colors[1];
   refreshVectorReadout(); rebuildLayers(); draw();
 });
-$("near-method").addEventListener("change", () => {
-  if (uniformStrainBlocked() && $("near-method").value === "strain") {
-    $("near-method").value = state.nearMethod;
-    return setStatus("Reset grain moves and any prior strained base before selecting uniform strain. Local matching remains available.");
-  }
-  const preserveBase = uniformStrainBlocked();
-  cancelNearSearch();
-  state.boundary = []; state.atoms = []; state.manual = [];
-  $("vector-annotation").hidden = true;
-  state.nearMethod = $("near-method").value;
-  state.nearCell = null; state.nearSolutions = [];
-  if (!preserveBase) { state.deformations = identity(); state.translations = [[0,0],[0,0]]; resetTranslationEditor(); }
+$("restore-imported").addEventListener("click", () => {
+  if (!state.nearCell || state.manualFit) return;
+  resetSelections();
   updateSummary(); renderRequest();
-  if (state.nearEnabled && state.nearMethod === "strain") searchNear();
 });
 $("near-toggle").addEventListener("click", () => {
-  if (uniformStrainBlocked() && state.nearMethod === "strain") return setStatus("Choose local matching while grain moves are present.");
-  const preserveBase = uniformStrainBlocked();
-  cancelNearSearch();
+  if (state.nearCell || state.manualFit) return;
   state.nearEnabled = !state.nearEnabled;
-  if (!state.nearEnabled) {
-    state.boundary = []; state.atoms = []; state.manual = [];
-    $("vector-annotation").hidden = true;
-    state.nearCell = null; state.nearSolutions = [];
-    if (!preserveBase) { state.deformations = identity(); state.translations = [[0,0],[0,0]]; resetTranslationEditor(); }
-    $("near-info").textContent = uniformStrainBlocked() ? "Local matching off. Current atom positions retained." : "Off. Original unstrained lattices restored.";
-  } else if (state.nearMethod === "local") {
-    $("near-info").textContent = `${metadata?.homophase === false ? "Mutual nearest projected columns" : "Local same-layer mutual nearest pairs"}. Original atom positions retained.`;
+  if (!state.nearEnabled && state.manual.some(vertex => vertex.source === "local")) {
+    invalidateAnalyses();
+    state.manual = []; state.manualLocalCutoff = null;
+    $("manual-info").dataset.count = "";
   }
   updateSummary(); renderRequest();
-  if (state.nearEnabled && state.nearMethod === "strain") searchNear();
 });
 $("local-distance").addEventListener("change", renderRequest);
-$("strain-percent").addEventListener("change", searchNear);
-$("search-index").addEventListener("change", searchNear);
-$("run-search").addEventListener("click", searchNear);
-$("near-results").addEventListener("change", () => applyNearCell(Number($("near-results").value)));
 $("undo-cell").addEventListener("click", () => {
   state.manual.pop(); state.manualFit = null; state.manualOriginal = null;
+  if (!state.manual.some(v => v.source === "local")) state.manualLocalCutoff = null;
   $("manual-info").dataset.count = ""; draw(); updateSummary();
 });
 $("clear-cell").addEventListener("click", () => {
-  state.manual = []; state.manualFit = null; state.manualOriginal = null;
+  state.manual = []; state.manualFit = null; state.manualOriginal = null; state.manualLocalCutoff = null;
   $("manual-info").dataset.count = ""; draw(); updateSummary();
 });
 $("fit-manual").addEventListener("click", () => fitPoints(state.manual.map(v => v.position)));

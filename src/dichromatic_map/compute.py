@@ -1,33 +1,27 @@
-"""Qt-free worker entry points, executor ownership and asynchronous search.
+"""Qt-free worker entry points and executor ownership.
 
 Workers are module-level functions so a spawned process imports numerical
 modules only. The UI coordinates operations and polls completed futures.
 """
 
 from __future__ import annotations
-from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 import multiprocessing
 import os
 import threading
 import numpy as np
-from .crystal import ProjectedGrain, bicrystal, projected_columns
+from .crystal import ProjectedGrain, projected_columns
 from .cells import count_cell_atoms
 from .matching import (
     local_near_pairs, projected_coincidence_sites, projected_near_pairs,
     same_layer_coincidence_sites,
-)
-from .strain import (
-    candidate_vectors, solve_cells_chunk, pareto_cells,
-    get_cached_cell_search, cache_cell_search,
 )
 
 
 # Small interactive buffers avoid process startup and full-array transfers.
 PROCESS_MATCH_POINTS = 100_000
 PROCESS_MATCH_LAYERS = 4
-NEAR_PARALLEL_CANDIDATES = 256
 
 
 def _blas_controller():
@@ -251,153 +245,6 @@ def grain_layer_subset(grain, layers, selections=None):
     )
 
 
-class NearSearch:
-    """Bounded asynchronous search; stale requests never publish results.
-
-    Preparation and pair solves run off the UI thread. At most workers jobs
-    are in flight. Invalidation drops pending jobs and lets bounded running
-    chunks finish before submitting the next request.
-    """
-
-    def __init__(self, workers=1, executor=None):
-        self.workers = max(1, int(workers))
-        # Cold process startup outweighs bounded interactive cell searches.
-        # Larger candidate sets benefit from two threads without that startup.
-        self.executor = executor if isinstance(executor, ThreadPoolExecutor) else None
-        self.owns_executor = self.executor is None
-        self.active_workers = 1
-        self._executor_capacity = (
-            min(self.workers, self.executor._max_workers)
-            if self.executor is not None else min(2, self.workers)
-        )
-        self.generation = 0
-        self.jobs = deque()
-        self.running = {}
-        self.parts = {}
-        self.total = self.completed = 0
-        self.busy = False
-        self.error: str | None = None
-        self.process_ids = set()
-        self._lock = threading.RLock()
-        self._result = None
-        self._closed = False
-
-    def cancel(self):
-        with self._lock:
-            self._cancel_locked()
-
-    def _cancel_locked(self):
-        self.generation += 1
-        self.jobs.clear()
-        self.parts.clear()
-        self.busy = False
-        self.error = None
-        self.total = self.completed = 0
-        self._result = None
-        for future in list(self.running):
-            future.cancel()
-
-    def _fail_locked(self, error):
-        self._cancel_locked()
-        # Keep busy until the UI observes the failure, as with results. An
-        # exception with no message (including CancelledError) is still a
-        # failure and must never finalize/cache a successful empty search.
-        self.busy = True
-        self.error = str(error) or type(error).__name__
-
-    def request(self, angle, percent, extent, lattice="FCC", axis="110", scale=1.0):
-        crystal = bicrystal(lattice, axis, scale)
-        with self._lock:
-            if self._closed:
-                raise RuntimeError("Near-CSL search is closed")
-            self._cancel_locked()
-            self.args = (angle, percent, extent, crystal.lattice, crystal.axis, crystal.scale)
-            self.busy = True
-            self.active_workers = 1
-            if self.executor is None:
-                self.executor = _NumericalThreadPoolExecutor(
-                    max_workers=self._executor_capacity,
-                )
-            cached = get_cached_cell_search(*self.args)
-            if cached is not None:
-                self._result = cached
-                return
-            self.jobs.append(("prepare", candidate_vectors, self.args))
-            self._submit_locked()
-
-    def _submit_locked(self):
-        """Refill workers on completion, independently of GUI progress polling."""
-        try:
-            while not self._closed and self.jobs and len(self.running) < self.active_workers:
-                stage, function, args = self.jobs.popleft()
-                if isinstance(self.executor, _NumericalThreadPoolExecutor):
-                    future = self.executor.submit(function, *args)
-                else:
-                    future = self.executor.submit(run_numerical_task, function, *args)
-                self.running[future] = (
-                    self.generation, stage, args[4] if stage == "solve" else -1
-                )
-                future.add_done_callback(self._completed)
-            if (
-                self.busy and self.error is None and self._result is None
-                and not self.jobs and not self.running
-            ):
-                # Equal-area/strain candidates retain serial search order,
-                # independently of which process happens to finish first.
-                self._result = pareto_cells([
-                    cell for start in sorted(self.parts) for cell in self.parts[start]
-                ])
-                cache_cell_search(self._result, *self.args)
-                self.parts.clear()
-        except Exception as error:
-            self._fail_locked(error)
-
-    def _completed(self, future):
-        with self._lock:
-            generation, stage, start = self.running.pop(future)
-            if generation == self.generation:
-                try:
-                    result = future.result()
-                    if stage == "prepare":
-                        i, j = result
-                        self.active_workers = (
-                            min(2, self._executor_capacity)
-                            if len(i) >= NEAR_PARALLEL_CANDIDATES else 1
-                        )
-                        for start in range(0, len(i), 8):
-                            self.jobs.append(("solve", solve_cells_chunk, (
-                                self.args[0], self.args[1], i, j, start, start + 8,
-                                self.args[3], self.args[4], self.args[5],
-                            )))
-                        self.total = len(self.jobs)
-                    else:
-                        pid, cells = result
-                        self.process_ids.add(pid)
-                        self.parts[start] = cells
-                        self.completed += 1
-                except Exception as error:
-                    self._fail_locked(error)
-            self._submit_locked()
-
-    def poll(self):
-        with self._lock:
-            if self.error is not None:
-                self.busy = False
-            if self._result is not None:
-                result, self._result = self._result, None
-                self.busy = False
-                return result
-        return None
-
-    def close(self):
-        with self._lock:
-            self._closed = True
-            self._cancel_locked()
-            executor, self.executor = self.executor, None
-        if self.owns_executor and executor is not None:
-            executor.shutdown(wait=False, cancel_futures=True)
-
-
 class ComputeSession:
     """Own the shared executors and pending work for one viewer session."""
 
@@ -405,7 +252,6 @@ class ComputeSession:
         self.worker_count = 1
         self.executor = None
         self.local_thread_executor = None
-        self.near_search = None
         self.parallel_stage = None
         self.parallel_futures = []
         self.parallel_retired = []
@@ -521,8 +367,6 @@ class ComputeSession:
         self.manual_count_pending = None
         if self.manual_count_future is not None:
             self.manual_count_future.cancel()
-        if self.near_search is not None:
-            self.near_search.close()
         self.cancel_parallel()
         executor, self.executor = self.executor, None
         if executor is not None:

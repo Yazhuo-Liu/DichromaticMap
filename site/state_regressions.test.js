@@ -11,17 +11,15 @@ const vector = repeat => ({lines:[{text:`P1→P2 · axial ${repeat >= 0 ? "+" : 
 const atoms = () => [{position:[0,0],grain:0,layer:0,half_indices:[0,0,0]},
   {position:[1,0],grain:0,layer:0,half_indices:[2,0,0]}];
 
-test("preset normalization precedes delayed rendering and near search", async () => {
+test("preset normalization precedes delayed rendering with local matching", async () => {
   const h=harness(), a=h.app;
   a.setMetadata(metadata); a.state.angle=22; a.setPattern(fixture(22));
-  a.state.nearEnabled=true; a.state.nearMethod="strain";
+  a.state.nearEnabled=true;
   a.changeAngle(38.94); h.flush(45); const render=h.last("render");
-  h.flush(150); const search=h.last("near_search");
   assert.equal(render.request.angle,fixture().angle);
-  assert.equal(search.request.angle,render.request.angle);
+  assert.equal(render.request.local_matching,true);
   h.reply(render,fixture()); await Promise.resolve();
-  h.reply(search,[{label:"same angle",f1:identity()[0],f2:identity()[1]}]); await Promise.resolve();
-  assert.equal(a.state.nearCell.label,"same angle");
+  assert.equal(a.currentPattern(),true);
 });
 
 test("cell mode cannot erase an applied fit through its shortcut entry point", () => {
@@ -34,21 +32,18 @@ test("cell mode cannot erase an applied fit through its shortcut entry point", (
   a.updateSummary(); assert.equal(h.node("apply-strain").disabled,false);
 });
 
-test("appearance changes preserve a pending physical search, actual inputs reject it", async () => {
-  for (const beforeRequest of [true,false]) {
-    const h=harness(), a=h.app; a.setPattern(fixture());
-    a.state.nearEnabled=true; a.state.nearMethod="strain"; a.searchNear();
-    if (!beforeRequest) h.flush(150);
-    h.node("g1-color").value="#009900"; h.node("g1-color").handlers.input();
-    a.state.displayRotation=31; a.state.referenceAxes=false; a.state.visibleLayers=[new Set(),new Set()];
-    if (beforeRequest) h.flush(150);
-    assert(h.last("near_search"),"unrelated appearance must not suppress a request");
-    h.reply(h.last("near_search"),[{label:"still valid",f1:identity()[0],f2:identity()[1]}]); await Promise.resolve();
-    assert.equal(a.state.nearCell.label,"still valid");
-    a.searchNear(); h.flush(150); const old=h.last("near_search");
-    a.state.angle=22; h.reply(old,[{label:"wrong angle"}]); await Promise.resolve();
-    assert.equal(a.state.nearCell,null,"the actual computed angle must be protected");
-  }
+test("local matching reports visible distances and preserves the physical geometry", () => {
+  const h=harness(), a=h.app;
+  const initial=JSON.stringify([a.state.deformations,a.state.translations]);
+  h.node("near-toggle").handlers.click();
+  a.state.visibleLayers=[new Set([0]),new Set([0])];
+  a.setPattern({...fixture(),local:[[0,0,.04,0,0],[0,1,0,1.08,0],[0,0,.02,0,1]]});
+  a.updateSummary();
+  assert.match(h.node("near-info").textContent,/Visible pairs: 2/);
+  assert.match(h.node("near-info").textContent,/0.04000 \/ 0.06000 \/ 0.08000/);
+  h.node("near-toggle").handlers.click();
+  assert.equal(a.state.nearEnabled,false);
+  assert.equal(JSON.stringify([a.state.deformations,a.state.translations]),initial);
 });
 
 test("PNG waits for the latest vector and follows changes during the wait", async () => {

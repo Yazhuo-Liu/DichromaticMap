@@ -14,8 +14,8 @@ from dichromatic_map.strain import strain_selected_cell
 from .helpers import fcc22_diamond_pairs
 
 SETTINGS = dict(region_states=(True, False, False, True), manual_visible=True,
-                show_common_cell=False, local_distance=0.05, strain_percent=2.0,
-                search_index=12, manual_strain_percent=2.0, manual_rotation_deg=1.0)
+                show_common_cell=False, local_distance=0.05,
+                manual_strain_percent=2.0, manual_rotation_deg=1.0)
 VIEW = (-7.125, 9.875, -8.25, 5.75)
 
 
@@ -47,7 +47,6 @@ def populated_state():
                                        np.array([[0.49, 0.76], [0.51, 0.74]]))]
     state.manual_local_cutoff = 0.05
     state.near_enabled = True
-    state.near_method = "local"
     state.interaction_mode = "cell"
     return state
 
@@ -66,7 +65,6 @@ def manual_strain_state():
     state.manual_unstrained_cutoff = state.manual_local_cutoff = 0.05
     state.manual_strain_fit = fit
     state.near_enabled = True
-    state.near_method = "local"
     state.near_cell = fit.cell
     state.deformations = (fit.cell.f1, fit.cell.f2)
     state.translations = fit.translations.copy()
@@ -75,8 +73,68 @@ def manual_strain_state():
     return state
 
 
+def add_legacy_settings(payload, method="local"):
+    payload["state"].pop("guides")
+    payload["settings"].update(strain_percent=2.0, search_index=12)
+    payload["state"]["near_method"] = method
+
+
+@pytest.mark.parametrize("applied", [False, True])
+def test_legacy_search_import_preserves_geometry_without_enabling_matching(tmp_path, applied):
+    path = tmp_path / "legacy.dmap"
+    state = PatternState(PatternParameters(angle_deg=22))
+    state.near_enabled = True
+    session.save_session(path, state, SETTINGS, VIEW)
+    # Archived first candidate from v0.2.2, FCC [110], 22 degrees.
+    cell = dict(
+        m1=[[-7, -7], [3, -8]], m2=[[-8, -2], [1, -9]],
+        f1=[[0.9883002959912133, -0.009548121625222302], [-0.009548121625222302, 0.9914614164105366]],
+        f2=[[1.0081291150644132, 0.009176107957433417], [0.009176107957433417, 1.0113536588026588]],
+        cell=[[5.386790129279737, 3.2093480234670486], [-2.0352024901766974, 8.690538306837933]],
+        max_strain=0.019797201308067836, lattice="FCC", axis="110", scale=1.0,
+    )
+
+    def downgrade(payload):
+        payload["schema_version"] = 6
+        add_legacy_settings(payload, "strain")
+        if applied:
+            payload["state"].update(near_cell=cell, deformations=[cell["f1"], cell["f2"]])
+
+    rewrite_metadata(path, downgrade)
+    snapshot = session.load_session(path)
+    assert snapshot.settings == SETTINGS
+    session.save_session(path, snapshot.state, snapshot.settings, VIEW)
+    after = session.load_session(path).state
+    assert not after.near_enabled and after.manual_strain_fit is None
+    if applied:
+        np.testing.assert_array_equal(after.near_cell.cell, cell["cell"])
+        np.testing.assert_array_equal(after.deformations, [cell["f1"], cell["f2"]])
+    else:
+        assert after.near_cell is None
+        np.testing.assert_array_equal(after.deformations, [np.eye(2)] * 2)
+
+
+@pytest.mark.parametrize("field, invalid", [
+    ("near_method", "invalid"), ("search_index", 0), ("strain_percent", 1e3),
+])
+def test_legacy_method_and_limits_checked_before_migration(tmp_path, field, invalid):
+    path = tmp_path / "legacy.dmap"
+    session.save_session(path, populated_state(), SETTINGS, VIEW)
+
+    def downgrade(payload):
+        payload["schema_version"] = 6
+        add_legacy_settings(payload)
+        section = "state" if field == "near_method" else "settings"
+        payload[section][field] = invalid
+
+    rewrite_metadata(path, downgrade)
+    with pytest.raises(ValueError):
+        session.load_session(path)
+
+
 def drop_schema_6_fields(payload):
     """Remove grain-2 parameters and vertex layers, as in a schema 5 file."""
+    add_legacy_settings(payload)
     state = payload["state"]
     for field in ("lattice2", "axis2", "lattice_ratio"):
         state["parameters"].pop(field)
@@ -117,7 +175,7 @@ def test_roundtrip_full_state_and_partial_picking_without_cached_results(tmp_pat
     assert after.visible_grain_layers == [{0, 2}, {1, 2}]
     assert after.visible_layers == {2}
     assert after.axial_repeat == -3
-    assert after.near_enabled and after.near_method == "local"
+    assert after.near_enabled
     assert after.manual_local_cutoff == 0.05
     assert after.interaction_mode == "cell"
     assert after.grains == [] and after.manual_counts is None and after.buffer_bounds is None
@@ -150,7 +208,7 @@ def test_roundtrip_applied_manual_strain_keeps_restore_original_data(tmp_path):
     session.save_session(path, state, SETTINGS, VIEW)
     after = session.load_session(path).state
     assert after.manual_strain_fit is not None
-    assert len(after.near_solutions) == 1
+    np.testing.assert_array_equal(after.near_cell.cell, state.near_cell.cell)
     assert after.manual_unstrained_cutoff == 0.05
     for name in ("translations", "vertices", "origin", "rotations_deg", "stretches"):
         np.testing.assert_array_equal(getattr(after.manual_strain_fit, name),
@@ -526,3 +584,34 @@ def test_invalid_appearance_save_preserves_existing_destination(tmp_path, field,
         session.save_session(path, state, SETTINGS, VIEW)
     assert path.read_bytes() == b"existing user data"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_guides_roundtrip_without_physical_side_effects(tmp_path):
+    path = tmp_path / "guides.dmap"
+    state = manual_strain_state()
+    session.save_session(path, state, SETTINGS, VIEW)
+    with zipfile.ZipFile(path) as archive:
+        tables = {n: archive.read(n) for n in archive.namelist() if n.endswith(".csv")}
+    state.guides = dict(enabled=True, families=[["111"], ["110", "112"]],
+                        label="direction", anchor=[-2.3, 5.4])
+    state.interaction_mode = "guide"
+    session.save_session(path, state, SETTINGS, VIEW)
+    restored = session.load_session(path).state
+    assert restored.interaction_mode == "idle"
+    assert restored.guides == state.guides
+    np.testing.assert_array_equal(restored.deformations, state.deformations)
+    with zipfile.ZipFile(path) as archive:
+        assert all(archive.read(n) == data for n, data in tables.items())
+
+
+@pytest.mark.parametrize("updates", [
+    dict(enabled=1), dict(families=[["100"]]), dict(families=[[], ["111", "111"]]),
+    dict(families=[["113"], []]), dict(label="miller"), dict(anchor=[0, float("nan")]),
+    dict(anchor=[1, False]), dict(anchor=[0, 0, 0]), dict(unknown=True),
+])
+def test_invalid_guide_settings_rejected(tmp_path, updates):
+    path = tmp_path / "invalid-guides.dmap"
+    session.save_session(path, populated_state(), SETTINGS, VIEW)
+    rewrite_metadata(path, lambda p: p["state"]["guides"].update(updates))
+    with pytest.raises(ValueError):
+        session.load_session(path)

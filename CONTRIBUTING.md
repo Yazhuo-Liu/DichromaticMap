@@ -13,7 +13,7 @@ For a bug report, include:
 
 - The DichromaticMap version or commit, Python version and operating system.
 - The relevant settings: lattice, tilt axis, misorientation, visible layers,
-  Near-CSL method and parameters, and worker count when applicable.
+  Near-CSL distance threshold, and worker count when applicable.
 - A small reproducible example or numbered GUI steps.
 - The expected result and the actual result, including any error message.
 - A screenshot or exported figure when it helps explain a display problem.
@@ -83,7 +83,7 @@ python scripts/smoke_browser.py
 ```
 
 The smoke check exercises startup, transferred Float64 coordinates and physical
-indices, search cancellation, session import, white/transparent PNG and vector
+indices, session import, white/transparent PNG and vector
 SVG exports (including pixel comparisons), and the twelve common
 GPU marker shapes, including Canvas/GPU mask comparisons at device pixel ratios
 1 and 2. It downloads the Pyodide version pinned by the Worker into

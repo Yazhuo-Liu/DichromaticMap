@@ -155,7 +155,7 @@ def _strain_rows(state, a0):
     rotations = []
     histories = normalize_grain_displacements(state.grain_displacements)
     # Use the same 3D tensor conversion as strain readouts, but always use
-    # current F rather than a possibly stale fitted/search-result cell.
+    # current F rather than a possibly stale fitted cell.
     cell = SimpleNamespace(
         f1=state.deformations[0], f2=state.deformations[1],
         lattice=state.crystal.lattice, axis=state.crystal.axis, scale=state.crystal.scale,

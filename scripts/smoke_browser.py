@@ -906,6 +906,41 @@ def check_absolute_translations(page, output):
             "hover": "previewed and cancelled", "vector": vector, "signedLength": "reversed and reapplied"}
 
 
+def check_guides(page, output):
+    """Exercise the default [110] trace families and the model-space point picker."""
+    page.locator("#guide-panel summary").click()
+    page.locator("#show-guides").check()
+    assert page.evaluate("guideLines().length") == 6
+    assert page.locator("#guide-label").input_value() == "plane"
+    page.locator("#guide-1-111").uncheck()
+    assert page.evaluate("guideLines().length") == 4
+    page.locator("#guide-label").select_option("direction")
+    page.locator("#pick-guide").click()
+    target = page.evaluate("""() => {
+      const atom = visiblePoints(0).filter(([x, y]) => x > 1 && x < 3 && Math.abs(y)<1)[0];
+      const [x, y] = screen(atom);
+      return {x, y, position: atom.slice(0,2)};
+    }""")
+    page.locator("#map").click(position={"x": target["x"], "y": target["y"]})
+    guides = page.evaluate("state.guides")
+    assert guides["anchor"] == target["position"] and guides["label"] == "direction"
+    label = "G1 (1 −1 1) [1 −1 −2]"
+    page.locator("#align-target").select_option(label=label)
+    for axis, component in (("horizontal", 1), ("vertical", 0)):
+        page.locator(f"#align-{axis}").click()
+        page.evaluate("async () => { await waitForCurrentRender(); draw(); }")
+        error = page.evaluate("""i => {
+          const {ends} = guideLines().find(({guide}) => guide.grain === 0 && guide.plane === '(1 −1 1)');
+          return Math.abs(ends[0][i] - ends[1][i]);
+        }""", component)
+        assert error < 1e-9 and page.locator("#align-target").input_value() == label
+        assert page.evaluate("state.guides") == guides
+    page.locator("#rotation-reset").click()
+    page.evaluate("async () => { await waitForCurrentRender(); draw(); }")
+    page.screenshot(path=str(output / "crystal-guides.png"))
+    return guides
+
+
 def check_app(page, output, fixture):
     page.wait_for_function("typeof pattern !== 'undefined' && pattern && !document.getElementById('tutorial-start').disabled")
     page.evaluate("async () => { if (typeof waitForCurrentRender === 'function') await waitForCurrentRender(); draw(); }")
@@ -932,32 +967,34 @@ def check_app(page, output, fixture):
       compare(actual.local, expected.local, 4);
       return {points: actual.grains.map(grain => grain.length), localPairs: actual.local.length};
     }""", fixture)
-    cancellation = page.evaluate("""async () => {
-      // The urgent metadata result is an event-loop barrier: the real Worker
-      // has accepted the search and services another action between blocks.
-      const obsolete = request('near_search', {lattice:'FCC', axis:'1 1 15', angle:22, percent:10, index:40})
-        .then(() => 'completed', error => error.name);
-      const metadata = await request('metadata', {lattice:'FCC', axis:'110'});
-      worker.postMessage({type:'cancel', action:'near_search'});
-      const cancelled = await obsolete;
-      if (cancelled !== 'AbortError' || metadata.axis !== '110') throw new Error('Worker cancellation or interleaving failed');
-      const fresh = await request('near_search', {lattice:'FCC', axis:'110', angle:22, percent:2, index:8});
-      if (!fresh.length) throw new Error('Fresh search did not recover after cancellation');
-      return {cancelled, freshSolutions:fresh.length};
-    }""")
+    guides = check_guides(page, output)
     with page.expect_download() as saved:
         page.locator("#save-session").click()
     session = output / "roundtrip.dmap"
     saved.value.save_as(session)
     with ZipFile(session) as archive:
         assert "session.json" in archive.namelist()
+    page.locator("#guide-origin").click()
+    assert page.evaluate("state.guides.anchor") == [0, 0]
+    page.locator("#show-guides").uncheck()
     page.locator("#angle-number").fill("22")
     page.locator("#angle-number").dispatch_event("change")
     page.wait_for_function("state.angle === 22 && pattern.angle === 22 && (typeof currentPattern !== 'function' || currentPattern())")
+    near = page.locator("#near-toggle")
+    near.evaluate("button => {button.closest('details').open=true}")
+    near.click()
+    page.wait_for_function("currentPattern() && pattern.local?.length > 0 && visibleData().localMarkers.count > 0")
+    assert "min / mean / max" in page.locator("#near-info").text_content()
+    near.evaluate("button => {button.closest('details').open=false}")
     page.locator("#session-file").set_input_files(session)
     page.wait_for_function("expected => state.angle === expected.angle && pattern.angle === expected.angle && (typeof currentPattern !== 'function' || currentPattern())", arg=initial)
     restored = page.evaluate("() => ({angle: state.angle, colors: [...state.colors], axis: state.axis, lattice: state.lattice})")
     assert restored == initial, (restored, initial)
+    assert not page.evaluate("state.nearEnabled")
+    assert page.evaluate("state.guides") == guides
+    assert not page.locator("#guide-1-111").is_checked()
+    page.locator("#show-guides").uncheck()
+    page.locator("#guide-panel summary").click()
     page.locator("#field-slider").evaluate("input => { input.value='5'; input.dispatchEvent(new Event('input', {bubbles:true})); }")
     page.wait_for_function("state.scale === 5 && pattern.grains[0].length > 10000 && awaiting.size === 0")
     page.evaluate("async () => { if (typeof waitForCurrentRender === 'function') await waitForCurrentRender(); draw(); }")
@@ -993,7 +1030,7 @@ def check_app(page, output, fixture):
     exports = check_clean_exports(page, output)
     translations = check_translations(page, output)
     absolute_translations = check_absolute_translations(page, output)
-    return {"buffers": buffers, "cancellation": cancellation, "session": "restored", "png": ["pattern.png", "atoms.png"], "gpu": gpu, "angleDrag": drag,
+    return {"buffers": buffers, "guides": guides, "localMatching": "passed", "session": "restored", "png": ["pattern.png", "atoms.png"], "gpu": gpu, "angleDrag": drag,
             "plotInteractions": interactions, "cleanExports": exports, "translations": translations,
             "absoluteTranslations": absolute_translations}
 
@@ -1052,7 +1089,7 @@ def main():
             assert not errors, errors
             report["runtime"] = base
             (output / "result.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-            print("Real Chromium/Pyodide startup, Native/WASM scientific edge cases, cancellation, session import, PNG/SVG background and raster comparisons, pointer interactions and twelve GPU markers passed.")
+            print("Real Chromium/Pyodide startup, Native/WASM scientific edge cases, local matching, session import, PNG/SVG background and raster comparisons, pointer interactions and twelve GPU markers passed.")
         except Exception:
             page.screenshot(path=str(output / "failure.png"), full_page=True)
             (output / "failure.txt").write_text(page.locator("#status").inner_text() + "\n" + "\n".join(errors + console), encoding="utf-8")

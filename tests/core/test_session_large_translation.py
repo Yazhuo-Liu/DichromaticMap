@@ -29,7 +29,6 @@ def test_bounded_translated_fit_roundtrips_through_archive_bridge_and_csv(tmp_pa
         for pair in fit.vertices.transpose(1, 0, 2)]
     state.manual_strain_fit = fit
     state.near_enabled = True
-    state.near_method = "local"
     state.near_cell = fit.cell
     state.deformations = (fit.cell.f1, fit.cell.f2)
     state.translations = fit.translations.copy()

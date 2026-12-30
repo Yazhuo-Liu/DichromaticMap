@@ -265,10 +265,10 @@ def test_invalid_complete_cell_does_not_become_an_empty_table():
 
 def test_same_common_cell_basis_variants_export_same_canonical_csv_without_mutation():
     from dataclasses import replace
-    from dichromatic_map.strain import find_strained_cells
+    from .helpers import fcc395_cell
 
     current = state("FCC", "110", 39.5)
-    original = find_strained_cells(39.5, 2, 12)[-1]
+    original = fcc395_cell()
     current.near_cell = original
     current.deformations = (original.f1, original.f2)
     expected = build_export_tables(current, {})["strain.csv"]
@@ -316,7 +316,7 @@ def test_browser_session_archive_contains_shared_canonical_basis_metadata():
         "translations": np.zeros((2, 2)).tolist(),
     }
     settings = dict(region_states=[True] * 4, manual_visible=False, show_common_cell=False,
-                    local_distance=0.1, strain_percent=2, search_index=12,
+                    local_distance=0.1,
                     manual_strain_percent=2, manual_rotation_deg=1)
     encoded = bridge._save_session(dict(state=browser, settings=settings,
                                         view_range=[-5, 5, -5, 5]))

@@ -104,10 +104,10 @@ def test_exact_cell_cache_does_not_share_mutable_arrays_with_callers():
 
 @pytest.mark.parametrize("field", ("m1", "m2", "f1", "f2", "cell"))
 @pytest.mark.parametrize("value", (np.nan, np.inf, -np.inf))
-def test_search_cache_rejects_nonfinite_matrix_entries(field, value):
+def test_canonical_cell_rejects_nonfinite_matrix_entries(field, value):
     cell = matching.exact_csl_cell(0)
     matrix = getattr(cell, field).astype(float)
     matrix[0, 0] = value
     invalid = replace(cell, **{field: matrix})
     with pytest.raises(ValueError, match="finite"):
-        strain.cache_cell_search([invalid], 0, 2, 12)
+        strain.canonical_cell_basis(invalid, 0)

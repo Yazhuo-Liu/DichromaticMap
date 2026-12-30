@@ -142,7 +142,7 @@ def test_rectangle_move_uses_model_axes_and_hidden_axial_layers(gui):
     assert controls.translation_region_button.isEnabled()
     assert not controls.manual_strain_button.isEnabled()
     assert not controls.manual_complete_button.isEnabled()
-    assert not controls.near_method_combo.model().item(controls.near_method_combo.findData("strain")).isEnabled()
+    assert controls.near_button.isEnabled()
 
 
 def test_moves_survive_pan_and_session_then_reset_with_angle_or_lattice(gui, tmp_path):
@@ -200,7 +200,7 @@ def test_retained_small_bulk_deformation_survives_moves_and_local_toggles(gui):
     assert window.state.grain_displacements == [[], []]
     np.testing.assert_array_equal(window.state.deformations[0], deformation)
     assert window.common_cell is None
-    assert not controls.near_method_combo.model().item(controls.near_method_combo.findData("strain")).isEnabled()
+    assert controls.near_button.isEnabled()
     controls.angle_spin.setValue(10)
     gui.settle(window)
     np.testing.assert_array_equal(window.state.deformations[0], np.eye(2))

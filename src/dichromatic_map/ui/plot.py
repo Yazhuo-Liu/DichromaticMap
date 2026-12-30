@@ -21,6 +21,7 @@ from . import (
     LOCAL_COLOR,
 )
 from .reference_axes import GrainReferenceAxes
+from .guides import CrystalGuides
 from .markers import LayerLegendSample, grain_edge_color, marker_symbol
 from ..crystal import (
     layer_name, rotation_matrix_2d,
@@ -221,6 +222,7 @@ class PatternPlot:
             item.hide()
             self.plot_item.addItem(item)
 
+        self.guide_item = CrystalGuides(self)
         self.reference_axes_item = GrainReferenceAxes(self.view_box)
 
         self.legend = self.plot_item.addLegend(offset=(14, 14), colCount=3, sampleType=LayerLegendSample)
@@ -267,6 +269,7 @@ class PatternPlot:
         item.setScale(scale)
         item.setPos(bounds.left() + 14, bounds.bottom() - 14 - scale * item.boundingRect().height())
         self._position_vector_annotation()
+        self.guide_item.refresh()
 
     def _position_vector_annotation(self):
         if not self.vector_annotation.isVisible():
@@ -953,7 +956,6 @@ class PatternPlot:
                 and not state.angle_update_active
                 and not state.csl_updating
                 and not state.local_updating
-                and (compute.near_search is None or not compute.near_search.busy)
                 and compute.manual_count_future is None
                 and compute.manual_count_pending is None
                 and not any(timer.isActive() for timer in (

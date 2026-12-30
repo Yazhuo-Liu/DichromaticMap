@@ -7,7 +7,8 @@ import threading
 import numpy as np
 import pytest
 
-from dichromatic_map import compute, strain
+from dichromatic_map import compute
+from .helpers import fcc395_cell
 
 
 class FakeController:
@@ -113,29 +114,6 @@ def test_sessions_share_limits_until_running_tasks_finish_after_close(fake_blas)
         second_executor.shutdown(wait=True, cancel_futures=True)
 
 
-def test_near_search_limits_a_caller_supplied_thread_executor(monkeypatch, fake_blas):
-    controller, _discoveries = fake_blas
-    prepared = threading.Event()
-
-    def prepare(*_args):
-        assert controller.threads == 1
-        prepared.set()
-        return np.empty((0, 2)), np.empty((0, 2))
-
-    monkeypatch.setattr(compute, "candidate_vectors", prepare)
-    monkeypatch.setattr(compute, "get_cached_cell_search", lambda *_args: None)
-    monkeypatch.setattr(compute, "cache_cell_search", lambda *_args: None)
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        search = compute.NearSearch(1, executor)
-        try:
-            search.request(39.5, 2, 12)
-            assert prepared.wait(10)
-        finally:
-            search.close()
-    assert controller.threads == 5
-    assert controller.limits == controller.restores == 1
-
-
 def test_numpy_only_install_still_runs_thread_tasks_and_worker_initializer(monkeypatch):
     original_import = builtins.__import__
     imports = []
@@ -202,27 +180,20 @@ def test_real_blas_limit_restores_external_configuration_and_scientific_results(
     monkeypatch.setattr(compute, "_thread_blas_limit", compute._SharedBlasLimit())
     session = compute.ComputeSession()
     executor = session.thread_executor()
-    strain.clear_strain_caches()
 
     def calculate():
         pools = [pool for pool in threadpoolctl.threadpool_info() if pool["user_api"] == "blas"]
         _pid, grain = compute.generate_grain_worker(16, 12, 19.75, (0, 0))
-        first, second = strain.candidate_vectors(39.5, 2, 12)
-        cells = strain.pareto_cells([
-            cell
-            for start in range(0, len(first), 8)
-            for cell in strain.solve_cells_chunk(39.5, 2, first, second, start, start + 8)[1]
-        ])
-        return pools, grain, cells
+        return pools, grain, fcc395_cell()
 
     try:
         with threadpoolctl.threadpool_limits(limits=2, user_api="blas"):
-            before, expected_grain, expected_cells = calculate()
+            before, expected_grain, expected = calculate()
             # NumPy Accelerate may expose no controllable BLAS library. Numerical
             # parity still runs; detected backends must enforce and restore limits.
             if before:
                 assert all(pool["num_threads"] == 2 for pool in before)
-            during, actual_grain, actual_cells = executor.submit(calculate).result(timeout=10)
+            during, actual_grain, actual = executor.submit(calculate).result(timeout=10)
             restored = [pool for pool in threadpoolctl.threadpool_info() if pool["user_api"] == "blas"]
             assert bool(during) == bool(before)
             assert bool(restored) == bool(before)
@@ -232,17 +203,14 @@ def test_real_blas_limit_restores_external_configuration_and_scientific_results(
         np.testing.assert_array_equal(actual_grain.half_indices, expected_grain.half_indices)
         np.testing.assert_array_equal(actual_grain.layers, expected_grain.layers)
         np.testing.assert_allclose(actual_grain.positions, expected_grain.positions, rtol=0, atol=1e-12)
-        assert actual_cells and len(actual_cells) == len(expected_cells)
-        for actual, expected in zip(actual_cells, expected_cells):
-            assert actual.atoms == expected.atoms
-            np.testing.assert_array_equal(actual.m1, expected.m1)
-            np.testing.assert_array_equal(actual.m2, expected.m2)
-            np.testing.assert_allclose(actual.f1, expected.f1, rtol=0, atol=1e-12)
-            np.testing.assert_allclose(actual.f2, expected.f2, rtol=0, atol=1e-12)
+        assert actual.atoms == expected.atoms
+        np.testing.assert_array_equal(actual.m1, expected.m1)
+        np.testing.assert_array_equal(actual.m2, expected.m2)
+        np.testing.assert_allclose(actual.f1, expected.f1, rtol=0, atol=1e-12)
+        np.testing.assert_allclose(actual.f2, expected.f2, rtol=0, atol=1e-12)
     finally:
         session.close()
         executor.shutdown(wait=True, cancel_futures=True)
-        strain.clear_strain_caches()
 
 
 def test_shared_limit_leaves_no_task_thread_owning_the_blas_pool(monkeypatch):

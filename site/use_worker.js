@@ -79,27 +79,6 @@ const queue = new LatestRequestQueue({
     if (request.action === "render") return renderResult(pyodide);
     return {result: JSON.parse(pyodide.runPython("web_dispatch(web_request)"))};
   },
-  startSearch: async (request, cancelled) => {
-    const pyodide = await engine();
-    if (cancelled()) return null;
-    pyodide.globals.set("web_request", JSON.stringify(request));
-    const job = pyodide.runPython("web_near_start(web_request)");
-    pyodide.globals.set("web_search", job);
-    let disposed = false;
-    return {
-      // Keep the historical eight-row partition: changing partitions can
-      // change which equivalent cell wins a roundoff tie. Yield after each
-      // fixed block for cancellation and higher-priority requests.
-      step: () => pyodide.runPython("web_near_step(web_search)"),
-      finish: () => ({result: JSON.parse(pyodide.runPython("web_near_finish(web_search)"))}),
-      dispose: () => {
-        if (disposed) return;
-        disposed = true;
-        pyodide.globals.delete("web_search");
-        job.destroy();
-      },
-    };
-  },
 });
 
 self.onmessage = ({data}) => queue.enqueue(data);

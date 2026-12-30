@@ -13,8 +13,8 @@ point per row, so corresponding matrix operations use a transpose.
 | [crystal.py](../../src/dichromatic_map/crystal.py) | Integer axes, primitive layer geometry, per-grain `Bicrystal`, projected columns and vector coordinates |
 | [matching.py](../../src/dichromatic_map/matching.py) | Exact displayed coincidences, rational common cells and local pairs |
 | [cells.py](../../src/dichromatic_map/cells.py) | Cell reduction, polygon membership and full-region atom counts |
-| [strain.py](../../src/dichromatic_map/strain.py) | Automatic symmetric strain search and selected-cell fitting |
-| [compute.py](../../src/dichromatic_map/compute.py) | Worker entry points, executors and asynchronous search |
+| [strain.py](../../src/dichromatic_map/strain.py) | Selected-cell fitting and strain tensors |
+| [compute.py](../../src/dichromatic_map/compute.py) | Worker entry points, executors and task management |
 | [state.py](../../src/dichromatic_map/state.py) | Parameters, geometry, selections, deformations and result state |
 | [appearance.py](../../src/dichromatic_map/appearance.py) | Qt-free grain colors, unique marker identifiers, per-layer size scales, validation and resizing |
 | [session.py](../../src/dichromatic_map/session.py) | Versioned session archive, validation and atomic persistence |
@@ -332,73 +332,19 @@ noncoincident vertices retain `symmetry` or `closure` provenance through
 count, undo, session saving and strain/restore.
 
 Completion availability depends on two or three selected vertices and the
-original lattice geometry, independently of the Near-CSL toggle and method.
+original lattice geometry, independently of the Near-CSL toggle.
 Exact CSL selections use the same completion pipeline and retain `CSL` labels
 for coincident generated pairs. They do not require applying a strain fit.
 
-## 6. Automatic homogeneous-strain cell search
+## 6. Periodicity and local registry
 
-Implementation: `candidate_vectors`, `solve_cells_chunk`, `pareto_cells` in
-[strain.py](../../src/dichromatic_map/strain.py), and `reduce_cell` in
-[cells.py](../../src/dichromatic_map/cells.py).
-
-### Candidate translations
-
-The search index extent is between 2 and 40 and the strain limit `p` is in `(0,10]%`.
-Let `e=p/100`. Integer grain-1 vectors use one half-plane (`nx>0`, or `nx=0, ny>0`) to remove
-sign duplicates. Each `v=B1 n` is mapped to grain-2 coordinates and rounded to seed a bounded
-offset search. A necessary compatibility condition is:
-
-```text
-||v-w|| <= e (||v|| + ||w||).
-```
-
-It implies `||v-w|| <= 2e ||v||/(1-e)`. Multiplying by the norms of the rows of `B2⁻¹`
-gives conservative componentwise bounds in integer coordinates. These bounds, integer extent
-limits and the per-vector search radius reject impossible offsets before distances are evaluated.
-The bounds include slack for the final `1e-12` mismatch tolerance and floating-point transforms.
-
-The retained set is the union of the first 160 shortest pairs and first 160 lowest-mismatch
-pairs, using stable sorting. There are at most 320 candidates, often fewer because the lists
-overlap. Therefore even the bounded search is sampled, rather than exhaustive over every cell.
-
-### Symmetric least-change solve
-
-Two candidate pairs form integer matrices `M1`, `M2`. Singular cells and incompatible determinant
-signs are discarded using direct 2×2 integer determinants. Only pair-index rows belonging to
-the current chunk are constructed. Both cell diagonals are also checked against the necessary
-compatibility bound before solving; a `3e-8` margin accommodates the final residual tolerance.
-
-With `A=B1 M1`, `B=B2 M2`, write `Fg=I+Sg` and constrain each `Sg` to be symmetric. Solve:
-
-```text
-minimize ||S1||_F² + ||S2||_F²
-subject to S1 A - S2 B = B - A.
-```
-
-Each grain contributes unknowns `(Sxx, Syy, sqrt(2) Sxy)`. This makes the squared Euclidean norm of the
-six unknowns equal to the Frobenius objective. The four edge-component equations form a 4×6
-system, solved in batches by an SVD-based pseudoinverse with `rcond=1e-11`.
-
-The result is accepted only when both `Fg` have positive eigenvalues, the largest absolute
-principal strain `max|eig(Fg)-1|` is at most `e+1e-12`, and the largest component of
-`F1 A - F2 B` is below `1e-8`. Accepted symmetric positive-definite gradients have no additional
-polar rotation. Common vectors are Gauss-reduced with matching integer column operations.
-
-This is a least-change solution followed by limit checks. Failure does not prove that every
-other deformation satisfying the same edge constraints would violate the limits. No elastic
-energy, force balance or relaxation is evaluated.
-
-### Cell ranking
-
-`StrainedCell.atoms` gives `L * abs(det(Mg))` for each grain: reference atom counts over one
-full axial repeat. These differ from the GUI's selected-layer counts.
-Within each chunk and in the final merge, cells are ordered by total reference atom count
-and maximum principal strain. The final merge deduplicates by the grain counts and deformation
-entries rounded to nine decimals, keeps successive strain improvements above `1e-10`, and
-returns at most 12 tradeoff candidates. These are the retained set's tradeoffs, not a proof
-of a globally optimal or three-dimensionally primitive CSL cell.
-
+A local match measures a separation at the current coordinates. A collection of
+such matches, even at the four corners of a parallelogram, does not establish
+periodicity. For in-plane bases B1 and B2 and integer matrices M1 and M2 of
+full rank, an exact layer-preserving common cell requires `B1 M1 = B2 M2`.
+After a selected-cell fit this condition applies to the transformed bases
+`F1 B1` and `F2 B2`. Translations set the origin and cancel in edge differences.
+Only the explicit fit changes the lattice. It does not evaluate elastic energy.
 ## 7. Fitting a selected four-pair cell
 
 Implementation: `strain_selected_cell` and `strain_tensors` in
@@ -535,6 +481,27 @@ require the layer to be visible in both grains. Local visibility checks both ori
 against the GB sides, not just the midpoint. A manual cell stores its layer and actual paired
 vertices, keeping its counting geometry independent of later display filters.
 
+### Plane traces
+
+[guides.py](../../src/dichromatic_map/guides.py) enumerates the 24 proper cubic rotations
+of each family and merges opposite normals. For each grain, the exact integer zone
+law `z·h = 0` selects planes containing its viewing axis z. In the reference cubic
+frame the plane normal is parallel to h. Reduce `t = z × h` by the component gcd
+and choose the first nonzero sign positive. These geometric orientations are
+independent of diffraction extinctions and do not specify translation lengths.
+
+For `P = geometry.frame[:, :2].T`, the displayed trace is parallel to
+`R_display F_g R(φ_g) P t` and perpendicular to the deformed reciprocal normal
+`R_display F_g⁻ᵀ R(φ_g) P h`. For the unrotated [110] view the slopes are ±√2
+for {111} and ±1/√2 for {112}. The shared anchor is a fixed analysis point,
+independent of grain translations and display rotation.
+
+Each line has period 180°. For its current display angle α, the turn to target β
+(0° or 90°) is `(β − α + 90°) mod 180° − 90°`, choosing −90° at a tie.
+The display angle retains floating-point precision independently of slider resolution.
+
+### Grain reference axes
+
 The floating grain reference axes use the two transverse unit directions in
 `geometry.frame[:, :2]`, expressed as crystal direction labels `[uvw]`. They are
 perpendicular to the viewing axis and to each other; for [110] they are parallel
@@ -573,9 +540,8 @@ Marker sizes update only when the calculated diameter changes; rebuilding layer 
 that cache. Visible counts reuse already filtered, rotated scatter coordinates. Panning still
 updates visible statistics and annotations; it does not eliminate pixel painting or buffer generation.
 
-Lattice previews, grain generation, manual counts and automatic strain search use
-background threads, bounded by the configured `CPU workers` limit. Small searches
-solve eight-row blocks serially; larger candidate sets use at most two concurrent blocks.
+Lattice previews, grain generation and manual counts use
+background threads, bounded by the configured `CPU workers` limit.
 Exact and local matching choose a background thread or a shared `spawn` process pool
 according to workload. A first large multilayer match uses threads, then warms the
 process pool in the background; later large matches use it once ready. Warmup failures
@@ -587,19 +553,8 @@ limit, restore the caller's setting after the last of them, and release threadpo
 OpenBLAS ownership so an embedding program can still configure NumPy from its own
 thread. The small selected-cell fit remains synchronous.
 
-`NearSearch` prepares candidates, then schedules eight starting rows of the upper-triangular
-vector-pair index set per job. At most the configured worker count is in flight. A generation
-counter invalidates old requests, cancels jobs that have not started and discards stale results;
-already running numerical work is allowed to finish. Completed chunks are merged in starting-row
-order so task completion order cannot select a different tied candidate. Viewer geometry
-signatures and count-request keys similarly prevent stale results from replacing current state.
-
-Candidate preparation reuses a bounded integer-grid cache and keeps up to 32 completed
-candidate sets. Up to 16 completed search results are cached in the coordinating process.
-Keys use exact angle/strain values, normalized lattice/axis, index bound and the eight-row
-partition; angles are not rounded. Returned matrices are copies. Partial, cancelled and
-failed searches do not populate the result cache. Preparation can yield between bounded
-offset batches without changing candidate traversal or retained-vector order.
+Viewer geometry signatures and count-request keys prevent stale results
+from replacing current state.
 
 The browser keeps transferred Float64 buffers as dense rows and reuses typed selection
 indices and screen-coordinate buffers during navigation. For at least 12,000 visible atoms,
@@ -673,7 +628,7 @@ Bain at 0° and NW at 9.74°; FCC[110]/BCC[111] gives KS at 24.74°; FCC[111]/BC
 gives KS at 24.74° and NW at 30°. Other combinations have no presets, and the
 default angle is then the first preset or 0°.
 
-### Exact common cell and strain search
+### Exact common cell and selected-cell fitting
 
 The quaternion construction of Section 4 assumes one lattice. For two different
 grains `_exact_common_cell` recognizes every entry of `B2⁻¹ B1` as a rational with
@@ -682,8 +637,8 @@ denominator at most `max_denominator` within `1e-9 max(1, |entry|)`, giving
 accepted only if `B1 M1 = B2 M2` to 1e-8 a₀. Angles up to 360° are accepted. A
 lattice-constant ratio entered as rounded decimals is generally incommensurate, so
 usually no exact cell exists; for example FCC/FCC [001] with `s = 0.8` gives the
-4 × 4 / 5 × 5 cell. The automatic strain search (Section 6) and selected-cell fit
-(Section 7) use the scaled bases directly. `StrainedCell.atoms` multiplies each
+4 × 4 / 5 × 5 cell. The selected-cell fit (Section 7) uses the scaled bases
+directly. `StrainedCell.atoms` multiplies each
 grain's determinant by its own layer count, and the readouts list each grain's
 axial repeat instead of a common C3.
 
@@ -791,15 +746,14 @@ preference is part of the session schema. SVG always contains atoms only.
 
 ## Session persistence and numerical export
 
-`session.py` stores a `.dmap` ZIP archive with schema version 6. `session.json`
+`session.py` stores a `.dmap` ZIP archive with schema version 7. `session.json`
 contains explicit physical and display inputs, not a dump of `PatternState`:
 current lattice/axis/angle replace potentially stale launch parameters, arrays
 become ordinary JSON lists, and selected atom indices retain their grain and
 axial layer. Applied `StrainedCell` and `SelectedCellStrain` records include the
 original vertices and cutoff needed to undo a selected-cell fit. Interaction
 mode and partial selections are retained; rendering buffers, futures, worker
-counts and local paths are excluded. The selected automatic strain candidate is
-retained, while its other search candidates are omitted. Schema 2 added
+counts and local paths are excluded. Schema 2 added
 `grain_colors` and `layer_symbols` to the explicit state fields; schema 3 adds
 `layer_size_scales`. Schema 1 and 2 files still load with size scales of `1.0`;
 schema 1 also uses the default colors and unique layer symbols. Schema 4 adds
@@ -810,7 +764,11 @@ the history. Unapplied rectangle selection is transient and saves as idle.
 Schema 6 adds the `lattice2` and `axis2` parameters (null
 repeats grain 1) and `lattice_ratio` = a₀(G2)/a₀(G1) (default 1), the cell `scale` with per-grain lattice/axis lists, and each
 vertex's `second_layer`; schemas 1–5 load as homophase bicrystals. A homophase
-vertex must use one layer in both grains. Saving writes schema 6. Unsupported future
+vertex must use one layer in both grains. The optional schema 7 `guides` record holds visibility,
+family selections, label mode and anchor. Missing guides default to off.
+Schema 7 drops the method selector
+and automatic search bounds. Legacy applied cells retain their matrices,
+but importing automatic mode leaves local matching off. Unsupported future
 versions and unexpected fields are rejected.
 Saved local-pair distance values are independent of the new-session default of
 0.1 a₀ and load without modification.
@@ -827,7 +785,7 @@ destination. A successful write is flushed and atomically replaces the target;
 failure leaves the previous file intact and removes the temporary file.
 
 `SessionController` checks viewport enumeration limits before replacing the
-window state. It stops old timers, invalidates geometry/search work and drops
+window state. It stops old timers, invalidates geometry work and drops
 the previous count future's publication handle. Control signals are blocked
 while applying the validated state, preventing geometry changes from clearing
 imported selections. It then regenerates the plot, local pairs and manual counts
@@ -860,6 +818,6 @@ the G1 column-Hermite form `[[a,b],[0,c]]`, `a,c>0`, `0<=b<a`. The same unimodul
 column transform is applied to G2; common physical vectors are reconstructed
 from the unchanged G1 F, reference basis and canonical indices. `strain.csv`
 includes these indices/vectors for a current applied cell or an undeformed exact
-CSL cell. Search representatives, UI cells, grain assignments and F are unchanged.
+CSL cell. UI cells, grain assignments and F are unchanged.
 This canonicalizes bases of one cell, not crystal symmetry/grain-exchange classes;
 cross-platform floating bit identity is deliberately not obtained by rounding.

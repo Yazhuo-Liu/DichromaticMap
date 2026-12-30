@@ -43,7 +43,7 @@ function harness() {
       updateSummary, currentPattern, changeAngle, resetSelections, draw, previewVisibleData, visiblePoints,
       get angleSliderDragging() {return angleSliderDragging;},
       updateVector, countManual, completeManual, toggleSelectedStrain, importSession,
-      searchNear, cancelNearSearch, selectAt, setMode,
+      selectAt, setMode,
       setMetadata(value) {metadata=value;},
       get worker() {return worker;},
       get awaitingCount() {return awaiting.size;},
@@ -125,15 +125,10 @@ async function main() {
   h.reply(h.last("count"),{interior:[[0],[0]],boundary:[[0],[0]],areas:[1,1]}); await accepting;
   await app.selectAt(x,y);
   assert.equal(app.state.manual.length,4,"completion cannot append a fifth vertex");
-  app.state.nearEnabled=true; app.state.nearMethod="strain";
+  app.state.nearEnabled=true;
   app.changeAngle(fixture().angle+1e-8);
   h.flush(45); h.reply(h.last("render"),fixture()); await Promise.resolve();
-  h.flush(150);
-  h.reply(h.last("near_search"),[{label:"current exact angle",f1:[[1,0],[0,1]],f2:[[1,0],[0,1]]}]);
-  await Promise.resolve();
-  assert.equal(app.state.nearCell.label,"current exact angle","render angle normalization cannot discard a valid search");
   const beforeImportAngle=app.state.angle;
-  app.searchNear(); h.flush(150); const search=h.last("near_search");
   h.node("vector-annotation").hidden=false; h.node("vector-readout").textContent="OLD VECTOR";
   h.node("manual-info").dataset.count="OLD COUNT";
   h.sandbox.FileReader=class {readAsDataURL() {this.result="data:application/zip;base64,AA=="; this.onload();}};
@@ -143,10 +138,10 @@ async function main() {
     grain_colors:["#1677d2","#e35d35"],layer_symbols:["o"],layer_size_scales:[1],
     visible_grain_layers:[[0],[0]],selected_points:[[0,0],[1,0]],selected_atoms:[],manual_vertices:[],
     manual_unstrained_vertices:null,manual_strain_fit:null,manual_local_cutoff:null,axial_repeat:0,
-    near_enabled:true,near_method:"strain",near_cell:{label:"imported"},
-    deformations:[[[1,0],[0,1]],[[1,0],[0,1]]],translations:[[0,0],[0,0]]},
+    near_enabled:false,near_cell:{label:"imported",cell:[[2,0],[0,2]]},
+    deformations:[[[1.01,0],[0,1]],[[1,0],[0,1]]],translations:[[0,0],[0,0]]},
     settings:{region_states:[true,true,true,true],show_common_cell:false,manual_visible:false,
-      local_distance:.1,strain_percent:2,search_index:12,manual_strain_percent:2,manual_rotation_deg:1},
+      local_distance:.1,manual_strain_percent:2,manual_rotation_deg:1},
     view_range:[-6,6,-4.5,4.5]};
   h.reply(h.last("load_session"),loaded); await Promise.resolve();
   assert.equal(app.state.angle,beforeImportAngle,"import waits for metadata validation before replacing state");
@@ -156,16 +151,23 @@ async function main() {
   assert.equal(h.node("vector-annotation").hidden,true,"import clears an absent vector readout");
   assert.equal(h.node("vector-readout").textContent,"");
   assert.equal(h.node("manual-info").dataset.count,"","import clears old cell counts");
-  h.reply(search,[{label:"obsolete"}]); await Promise.resolve();
-  assert.equal(app.state.nearCell.label,"imported","old search cannot overwrite imported cell");
-  assert.equal(app.state.boundary.length,2,"imported boundary survives the old search");
+  assert.equal(app.state.nearCell.label,"imported");
+  assert.equal(app.state.boundary.length,2);
+  assert.equal(app.state.deformations[0][0][0],1.01);
+  assert.equal(h.node("near-toggle").disabled,true);
+  assert.equal(h.node("restore-imported").hidden,false);
+  h.node("restore-imported").handlers.click();
+  assert.equal(app.state.nearCell,null);
+  assert.equal(app.state.deformations[0][0][0],1);
+  assert.equal(h.node("near-toggle").disabled,false);
+  assert.equal(h.node("restore-imported").hidden,true);
   h.node("session-file").value="selected.dmap";
   const obsoleteImport=app.importSession({}); await Promise.resolve();
   app.changeAngle(30); h.reply(h.last("load_session"),loaded); await obsoleteImport;
   assert.equal(app.state.angle,30,"cancelled import preserves newer parameters");
   assert.equal(h.node("session-file").value,"","cancelled import allows choosing the same file again");
   console.log("Committed renders, stale picking, superseded exports, and render failures passed.");
-  console.log("Stale vector, fit, count errors, completion, and import/search races passed.");
+  console.log("Stale vector, fit, count errors, completion, and session import races passed.");
 }
 module.exports={harness,fixture};
 if (require.main===module) main().catch(error => {console.error(error); process.exitCode=1;});

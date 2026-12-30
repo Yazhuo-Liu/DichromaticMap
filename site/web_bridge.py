@@ -20,6 +20,7 @@ from dichromatic_map.crystal import (
     format_direction_components, in_plane_reference_axes, in_plane_reference_directions,
     matching_angle_preset, misorientation_range, projected_columns,
 )
+from dichromatic_map.guides import crystal_guides
 from dichromatic_map.vectors import measure_vector, vector_readout_lines
 from dichromatic_map.matching import (
     exact_csl_cell, local_near_pairs, projected_coincidence_sites, projected_near_pairs,
@@ -32,9 +33,7 @@ from dichromatic_map.state import (
     CellVertex, PatternParameters, PatternState, SelectedAtom, default_crystal_angle_deg,
 )
 from dichromatic_map.strain import (
-    CandidatePreparation, SelectedCellStrain, cache_cell_search, candidate_vectors,
-    get_cached_cell_search, pareto_cells, solve_cells_chunk,
-    selected_cell_strain_readout, strain_selected_cell, tensor_readout,
+    SelectedCellStrain, selected_cell_strain_readout, strain_selected_cell,
 )
 from dichromatic_map.exports import build_export_tables
 from dichromatic_map.displacements import normalize_grain_displacements
@@ -214,6 +213,7 @@ def _render_data(request):
                                            scale=crystal.scale))
                       if not any(displacements) and np.all(f == np.eye(2)) and np.all(t == 0) else None,
         "layers": crystal.layer_count,
+        "guides": crystal_guides(crystal, angle, f),
         "reference_axes": [in_plane_reference_axes(sign * angle / 2, f[g]).tolist()
                            for g, sign in enumerate((1, -1))],
     }
@@ -252,70 +252,6 @@ def web_render(serialized):
         if values is not None:
             result[name] = values
     return result
-
-
-def _search_args(request):
-    crystal = _crystal(request)
-    return (float(request["angle"]), float(request["percent"]), int(request["index"]),
-            crystal.lattice, crystal.axis, crystal.scale)
-
-
-def web_near_start(serialized):
-    request = json.loads(serialized)
-    _require_uniform_structure(request)
-    args = _search_args(request)
-    cached = get_cached_cell_search(*args, rows_per_chunk=8)
-    job = {"args": args, "first": None, "second": None, "cells": cached or [],
-           "next": 0, "preparation": None, "complete": cached is not None,
-           "cached": cached is not None}
-    if cached is None:
-        preparation = CandidatePreparation(*args)
-        if preparation.done:
-            job["first"], job["second"] = preparation.step()
-        else:
-            job["preparation"] = preparation
-    return job
-
-
-def web_near_step(job):
-    """Compute the next historical eight-row block, independent of device speed."""
-    if job["complete"]:
-        return True
-    if job["preparation"] is not None:
-        candidates = job["preparation"].step(max_offsets=32)
-        if candidates is not None:
-            job["first"], job["second"] = candidates
-            job["preparation"] = None
-        # Yield between preparation blocks, including the transition into
-        # solving, so obsolete searches can stop before either expensive phase.
-        return False
-    args, start = job["args"], job["next"]
-    stop = start + 8
-    if start < len(job["first"]):
-        _, part = solve_cells_chunk(args[0], args[1], job["first"], job["second"],
-                                    start, stop, args[3], args[4], args[5])
-        job["cells"].extend(part)
-    job["next"] = min(stop, len(job["first"]))
-    job["complete"] = stop >= len(job["first"])
-    return job["complete"]
-
-
-def web_near_finish(job):
-    if not job["complete"]:
-        raise ValueError("Cannot publish an incomplete browser search")
-    cells = job["cells"] if job["cached"] else pareto_cells(job["cells"])
-    if not job["cached"]:
-        cache_cell_search(cells, *job["args"], rows_per_chunk=8)
-        job["cells"], job["cached"] = cells, True
-    return json.dumps([{**_cell(cell), "readout": tensor_readout(cell, job["args"][0])}
-                       for cell in cells], allow_nan=False)
-
-
-def _near_search(request):
-    job = web_near_start(json.dumps(request))
-    while not web_near_step(job):
-        pass
-    return json.loads(web_near_finish(job))
 
 
 def _count(request):
@@ -448,6 +384,7 @@ def _state_from_browser(raw):
     state.interaction_mode = raw.get("mode", "idle")
     state.display_rotation_deg = float(raw.get("display_rotation", 0))
     state.show_reference_axes = bool(raw.get("reference_axes", True))
+    state.guides = raw.get("guides", state.guides)
     state.grain_colors = list(raw["colors"])
     state.layer_symbols = list(raw["symbols"])
     state.layer_size_scales = list(raw["sizes"])
@@ -465,7 +402,6 @@ def _state_from_browser(raw):
     state.manual_local_cutoff = raw.get("manual_local_cutoff")
     state.axial_repeat = _axial_repeat(raw.get("axial_repeat", 0))
     state.near_enabled = bool(raw.get("near_enabled", False))
-    state.near_method = raw.get("near_method", "local")
     state.near_cell = _from_cell(raw.get("near_cell"), state.crystal)
     state.deformations = _array(raw["deformations"])
     state.translations = _array(raw["translations"])
@@ -475,7 +411,7 @@ def _state_from_browser(raw):
             CellVertex(_array(v["position"]), int(v["layer"]), v["source"],
                        _array(v["endpoints"]), second_layer(v)) for v in raw["manual_original"]
         ]
-        state.manual_unstrained_cutoff = raw.get("manual_local_cutoff")
+        state.manual_unstrained_cutoff = raw.get("manual_unstrained_cutoff", state.manual_local_cutoff)
     if raw.get("manual_fit") is not None:
         fit = raw["manual_fit"]
         state.manual_strain_fit = SelectedCellStrain(
@@ -516,7 +452,7 @@ def _load_session(request):
 
 
 _ACTIONS = {
-    "metadata": _metadata, "render": _render, "near_search": _near_search,
+    "metadata": _metadata, "render": _render,
     "count": _count, "complete": _complete, "fit_selected": _fit_selected,
     "vector": _vector, "save_session": _save_session, "load_session": _load_session,
 }

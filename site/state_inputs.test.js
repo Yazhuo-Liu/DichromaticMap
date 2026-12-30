@@ -9,10 +9,10 @@ function loaded(view_range) {
     grain_colors:["#1677d2","#e35d35"],layer_symbols:["o","d"],layer_size_scales:[1,1],
     visible_grain_layers:[[0,1],[0,1]],selected_points:[],selected_atoms:[],manual_vertices:[],
     manual_unstrained_vertices:null,manual_strain_fit:null,manual_local_cutoff:null,axial_repeat:0,
-    near_enabled:false,near_method:"local",near_cell:null,
+    near_enabled:false,near_cell:null,
     deformations:[[[1,0],[0,1]],[[1,0],[0,1]]],translations:[[0,0],[0,0]]},
     settings:{region_states:[true,true,true,true],show_common_cell:false,manual_visible:false,
-      local_distance:.1,strain_percent:2,search_index:12,manual_strain_percent:2,manual_rotation_deg:1},view_range};
+      local_distance:.1,manual_strain_percent:2,manual_rotation_deg:1},view_range};
 }
 async function importInto(h, data) {
   h.sandbox.FileReader=class {readAsDataURL(){this.result="data:application/zip;base64,AA==";this.onload();}};
@@ -98,4 +98,33 @@ test("count readouts distinguish geometric half-open counts, closed instances an
   assert.match(mixed,/G2[\s\S]*not a parallelogram/i);
   assert.match(mixed,/6.*closed|closed.*6/i);
   assert(!/G2[^\n]*0.*unique/i.test(mixed));
+});
+
+test("desktop fit keeps its original cutoff through a web save and restore and locks both limits", async () => {
+  const h=harness(), app=h.app;
+  app.setPattern(fixture());
+  const data=loaded([-6,6,-4,4]);
+  const vertices=[[0,0],[1,0],[1,1],[0,1]].map(position => ({
+    position, layer:0, source:"CSL", grain_positions:[position,position],
+  }));
+  const cell={cell:[[1,0],[0,1]]};
+  Object.assign(data.state, {
+    near_enabled:true, near_cell:cell, manual_strain_fit:{cell,origin:[0,0]},
+    manual_vertices:vertices, manual_unstrained_cutoff:.037,
+    manual_unstrained_vertices:vertices.map(vertex => ({...vertex,source:"local"})),
+  });
+  await importInto(h,data);
+  for (const id of ["manual-strain","manual-rotation"]) assert(h.node(id).disabled);
+  assert.equal(app.sessionState().manual_unstrained_cutoff,.037);
+  assert.equal(app.sessionState().manual_local_cutoff,null);
+  h.reject(h.last("count")); await Promise.resolve();
+  assert.equal(app.state.manual.length,4, "a count error must not break a valid fit");
+  assert(!h.node("apply-strain").disabled);
+  const restoring=app.toggleSelectedStrain();
+  h.reply(h.last("count"),{interior:[[0],[0]],boundary:[[0],[0]],areas:[1,1]});
+  await restoring;
+  for (const id of ["manual-strain","manual-rotation"]) assert(!h.node(id).disabled);
+  assert.equal(app.sessionState().manual_local_cutoff,.037);
+  assert.equal(app.sessionState().manual_unstrained_cutoff,null);
+  assert(app.state.manual.every(v => v.source==="local"));
 });

@@ -14,11 +14,11 @@ If you find DichromaticMap helpful, please cite:
 DichromaticMap includes a numerical Python library and an interactive viewer for
 SC/FCC/BCC tilt grain-boundary dichromatic patterns. It displays two grains by
 axial layer and supports exact coincidence sites, local near-pair matching,
-vector measurements, atom counting, uniform-strain common cells, PNG/SVG export and restorable sessions with numerical tables.
+vector measurements, atom counting, selected-cell strain fitting, PNG/SVG export and restorable sessions with numerical tables.
 
 GUI guide: [Overview](#gui-overview) · [First session](#gui-quick-start) ·
 [Crystal and orientation](#gui-orientation) · [Layers](#gui-layers) ·
-[Navigation](#gui-view) · [Colors, symbols and sizes](#gui-appearance) · [GB reference](#gui-boundary) · [Vectors](#gui-vector) ·
+[Navigation](#gui-view) · [Crystal guides](#gui-guides) · [Colors, symbols and sizes](#gui-appearance) · [GB reference](#gui-boundary) · [Vectors](#gui-vector) ·
 [Near-CSL](#gui-near-csl) · [Manual cells](#gui-manual-cell) · [Translation](#gui-translation) ·
 [Selected-cell strain](#gui-selected-strain) · [Export](#gui-export) · [Sessions and tables](#gui-session) ·
 [Troubleshooting](#gui-troubleshooting).
@@ -39,11 +39,8 @@ changes you make while trying the features remain. App shortcuts such as **R**
 (boundary), **V** (vector), **M** (manual cell), **C** (center), **1 / 2** (boundary
 sides), and **F** (all sides) work when focus is outside input fields.
 
-The online app combines continuous angle input and searches the final parameters
-after you pause. Parameter changes or disabling Near-CSL cancel obsolete searches.
-Panning, zooming and measurements remain available during search. Views within
-the generated area reuse atom data. Repeated searches reuse completed results
-with exactly matching parameters; a first search or changed parameters still need calculation.
+The online app combines continuous angle input and reuses generated atom
+data when the view stays within the buffered area.
 For large views, browsers with WebGL 2 accelerate circle and diamond atom rendering;
 other symbols and unsupported devices use Canvas. Picking, counts and scientific
 calculations retain double-precision coordinates. The browser engine still downloads
@@ -156,7 +153,7 @@ and export button.
 | `GB / VECTOR` | Pick a GB reference line, clip either grain to its sides, or measure a vector |
 | `TRANSLATION` | Move G1 or G2 as a whole, or move only its atoms in a selected rectangle |
 | `VIEW / PERFORMANCE` | Use `VIEW` for navigation and reference axes, `PERFORMANCE` for `CPU workers`, and `APPEARANCE` for grain colors, layer symbols and sizes |
-| `NEAR-CSL` | Enable local near-pair matching or search for a strained periodic cell |
+| `NEAR-CSL` | Enable local near-pair matching |
 | `MANUAL COMMON CELL` | Select four common sites, count atoms, and optionally apply selected-cell strain |
 | Status card | Read the next picking instruction, visible atom/CSL counts, and calculation status |
 
@@ -286,8 +283,9 @@ With two different grains:
   coincidence sites. A marker is shown when both of its layers are visible.
 - A manual cell uses one G1 layer and one G2 layer for all four vertices; counts
   report each grain in its own layer.
-- An exact periodic cell exists only for a commensurate ratio (e.g. 0.8). For measured lattice constants use `Near-CSL` → automatic strain
-  search, which reports the strain needed in each grain.
+- Exact periodicity requires commensurate in-plane lattices. To explore local
+  registry with measured lattice constants, use Near-CSL. To impose a common
+  cell, select four compatible pairs and explicitly apply a selected-cell fit.
 - Vector readouts give G2 components in G2's own lattice constant, `a₀(G2)`.
 
 Uncheck the box to return to one structure for both grains. The `Lattice
@@ -311,8 +309,8 @@ to see its height in a₀.
 
 `Automatic common cell` is off initially. Enable it to show the available
 exact or strained periodic cell, then use the adjacent `Fit cell` to bring
-that cell into view. The checkbox controls the outline; it does not run a
-Near-CSL search. If no common cell is available, no outline appears and
+that cell into view. The checkbox controls only the outline.
+If no common cell is available, no outline appears and
 `Fit cell` is unavailable. This cell is distinct from a manually picked region.
 
 <a id="gui-view"></a>
@@ -349,13 +347,39 @@ actual displacements; their readout is placed above the axes while the overlay
 is visible. Normal PNG export includes the axes when enabled; clean export omits them.
 
 In `PERFORMANCE`, `CPU workers` sets the background concurrency limit and changing it
-refreshes calculations. Angle previews and bounded searches favor threads; heavier
+refreshes calculations. Angle previews use threads. Heavier
 multilayer matching chooses an executor according to workload. Angle previews retain
-only the newest pending view. Search blocks run continuously in the background,
-independently of progress display updates, and exactly repeated searches reuse complete results.
+only the newest pending view.
 Choose 1 if process creation is restricted. Navigation
 remains available during calculation. After a geometry change, wait for new
 atom positions before picking.
+
+<a id="gui-guides"></a>
+
+## Crystal guides
+
+1. Open `VIEW / PERFORMANCE` → `VIEW` → `Crystal guides` on desktop or
+   `CRYSTAL GUIDES` in the web app. Turn on `Show guides` (off by default).
+2. Select {100}, {110}, {111} or {112} independently for each grain. Only
+   planes containing that grain's viewing axis have edge-on traces. Unavailable
+   families are disabled. Both grains initially select {100} and {111}.
+   For a [111] view, try {110} or {112} instead.
+3. Each distinct trace appears once per grain, in the grain's color.
+   Switch `Plane (hkl)` to `Direction [uvw]` for the direct trace direction.
+   Along [110], (001) gives [1 −1 0] and (1 −1 1) gives [1 −1 −2].
+4. The lines pass through the origin. Use `Pick point` to snap to a visible
+   atom or click an empty location. `Esc` cancels picking and `Origin` resets
+   the point. The anchor stays fixed in analysis coordinates even when atoms move.
+5. In `Align`, select a trace by grain, plane and direction, then choose
+   `Horizontal` or `Vertical`. A boundary defined with `Pick GB` is also available
+   as `GB` even with guides off. The shortest turn changes only the display
+   rotation, preserving the physical view center, misorientation and strain.
+
+Guides show orientations. A line through an arbitrary point need not coincide
+with an occupied plane. The lines follow the full uniform deformation, including
+shear. Local translations do not change their directions. Sessions save the
+guide options and anchor. Normal PNGs include visible guides. Atoms-only
+PNG and SVG exports omit them.
 
 <a id="gui-appearance"></a>
 
@@ -472,17 +496,7 @@ grain-frame readouts; displayed cross-grain x/y components follow rotation.
 
 ## Using Near-CSL
 
-Open `NEAR-CSL`, choose `Method`, then click `Enable Near-CSL`. It is off
-initially; the active button reads `Disable Near-CSL`.
-
-| Method | What it does | Defaults |
-| --- | --- | --- |
-| `Local matching · no bulk strain` | Pairs same-layer, mutually nearest atoms within a distance threshold; preserves atom positions | Distance 0.1 a₀ |
-| `Homogeneous strain + periodic cell` | Searches for a common translation cell under uniform in-plane strain without adding rigid rotation | Principal-strain limit 2%; integer search extent ±12 |
-
-### Local matching without moving atoms
-
-1. Choose `Local matching · no bulk strain` and enable Near-CSL.
+1. Open `NEAR-CSL` and click `Enable Near-CSL`. Matching is off initially.
 2. Set `Local pair distance` (default 0.1 a₀; range 0.0001–0.5 a₀). Results refresh automatically
    when it changes; there is no separate Run button.
 3. Enable the desired layer in both grains. Purple midpoint markers identify
@@ -493,32 +507,10 @@ initially; the active button reads `Disable Near-CSL`.
    while picking: existing vertices stay selected as the candidate markers refresh.
    Increase it to expose a later corner, then continue picking after the update.
 
-The threshold is a distance in a₀, not a strain percentage. Pairing is a
-same-layer operation, not a cross-layer 3D neighbor search. It leaves atoms in
-place and does not establish a periodic cell. Gold exact sites are shown
+The threshold is a distance in a₀. Identical crystals use same-layer pairs.
+For two different crystals, distances are between projected columns regardless
+of layer. Matching leaves atoms in place and does not establish a periodic cell. Gold exact sites are shown
 separately from purple near pairs.
-
-### Automatic homogeneous-strain search
-
-1. Select `Homogeneous strain + periodic cell`. Enable Near-CSL if it is off;
-   switching methods while enabled starts the selected method automatically.
-2. Set `Max principal strain` (default 2%; range 0.01–10%) and
-   `Search index bound` (default 12, meaning ±12; range 2–40). Changes restart
-   the search automatically. The result box reports progress while you navigate.
-3. The first returned candidate is applied automatically. Choose another entry
-   from the candidate dropdown to apply it immediately. Entries report G1/G2
-   atom counts and maximum strain. Counts cover all layers in a full axial
-   repeat; they are not the single-layer manual count or a Σ value.
-4. In `LAYERS`, enable `Automatic common cell` and click `Fit cell`. Read
-   strain tensors and common-cell vectors in the `NEAR-CSL` result box; select
-   and copy its text if needed.
-5. Click `Disable Near-CSL` to return to the original unstrained grains.
-
-Changing a candidate changes the entire grains and clears previous GB, vector
-and manual-cell selections. If no candidate is found, unstrained grains remain
-displayed; increase the bound or allowed strain if appropriate. This finite
-search need not find the globally smallest cell. Its strain is a prescribed
-geometric change, not an atomic relaxation or elastic-energy minimum.
 
 <a id="gui-manual-cell"></a>
 
@@ -671,8 +663,7 @@ offsets displayed by the shift controls.
 
 This option becomes available after selecting four same-layer vertices in
 local matching, including at least one near or generated pair. Gold exact vertices
-in the same layer may be mixed in. Selecting a cell alone does not deform it;
-this is separate from automatic `Homogeneous strain + periodic cell` search.
+in the same layer may be mixed in. Selecting a cell alone leaves the geometry unchanged.
 
 1. Once all four vertices are selected, set `Selected-cell strain limit`
    (default 2%; range 0.01–10%) and `Rotation limit / grain` (default 1°;
@@ -681,8 +672,7 @@ this is separate from automatic `Homogeneous strain + periodic cell` search.
    uniform transformations and translations to align the paired vertices.
    An incompatible fourth corner, degenerate fit or exceeded limit leaves
    the original state unchanged and displays a reason near the button.
-3. On success, the button becomes `Restore original local structure` and
-   the method label becomes `Local cell · bulk strain applied`. Inspect the
+3. On success, the Near-CSL toggle is locked until you use `Restore original local structure`. Inspect the
    updated atoms, exact CSL sites and selected-layer counts. The common cell
    starts at aligned C1 and need not be primitive.
 4. Scroll within the newly displayed details box. Select its text and use
@@ -701,7 +691,7 @@ also show current polar-frame misorientation: the reference plus G1's rigid
 rotation minus G2's. Display rotation is independent of these quantities.
 Pan, zoom, display rotation and worker changes preserve an applied fit.
 Apply/restore clears old GB and vector selections; changing lattice, axis,
-reference angle or method clears the applied state.
+or reference angle clears the applied state.
 
 The fit keeps the least-change solution when it satisfies the limits. If it
 exceeds a limit, a bounded fallback attempts an admissible alignment. Failure
@@ -775,9 +765,8 @@ If the window has a different aspect ratio, the restored view keeps its center
 and expands as needed to include the saved region without distorting the lattice.
 Partial selections are retained so picking can continue. Worker count stays at the
 current computer's setting; atom buffers and counts are rebuilt after import.
-Only the applied strain candidate is retained, not the entire previous search list.
-An enabled strain search with no applied cell remains unstrained after import;
-change its search settings to start a new search.
+Older files retain any previously applied common cell and affine deformation.
+Loading an old automatic search leaves local matching off. Click `Restore unstrained lattices` to remove its applied deformation.
 
 A `.dmap` file is a standard ZIP archive. Use a ZIP tool to open it (or copy it and
 change the copy's extension to `.zip`). Its contents are:
@@ -917,11 +906,10 @@ conventions.
 | A control is missing | Scroll the panel, open the relevant section or switch tabs. GB-side controls appear after B1/B2; the P2 axial option appears during/after vector picking. |
 | No atoms are visible | In `LAYERS`, choose `All layers`; press `F` to restore GB sides and `C` to return to the origin. Wait for any calculation to finish. |
 | No gold/purple markers | Enable the same layer in both grains and check GB sides. For gold sites, try a CSL preset; for purple sites, enable local matching and check its distance. |
-| `Fit cell` is unavailable, or no automatic outline appears | A compatible periodic cell must exist. Choose a CSL preset or a successful automatic strain candidate, then check `Automatic common cell`. |
+| `Fit cell` is unavailable, or no automatic outline appears | A compatible periodic cell must exist. Choose a CSL preset or apply a selected-cell fit, then check `Automatic common cell`. |
 | A click selects the wrong grain | Check the P1/P2 label. Hide the unwanted grain/layer before picking; exactly overlapping G1/G2 atoms favor G1. |
 | A manual vertex is rejected | Use gold/purple sites in one layer, isolate overlapping layers, and choose distinct vertices around the perimeter. Read the panel message; use `Undo vertex` if the ordering needs correction. |
 | Selected-cell strain controls are disabled | Enable local matching and finish four same-layer vertices with at least one near pair. If a fit is already active, restore it before editing. |
-| No automatic strain candidate | Read the result box, then increase `Search index bound` or the strain limit if suitable. A finite search can return no compatible cell. |
 | Selected-cell strain fails | Read the reason beside the button. Correct incompatible corners or revise the strain/rotation limits; the failed fit leaves the structure unchanged. |
 | Counts differ from visible points | Manual counts cover the whole selected polygon in one layer; check half-open versus closed counts and `Apply GB side visibility to counts`. |
 | A PNG lacks strain tables | Export contains the plot; copy text from the result boxes separately. |

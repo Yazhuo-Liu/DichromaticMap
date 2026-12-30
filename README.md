@@ -35,6 +35,9 @@ G1/G2 atom counts, and a cross-grain vector after selected-cell bulk strain.
 - Independent grain/layer visibility, grain-boundary side filtering,
   display rotation, floating grain reference axes, custom grain colors and unique
   layer symbols with adjustable sizes.
+- Crystal guides for edge-on {100}, {110}, {111} and {112} planes in each grain.
+  Show plane or trace-direction indices through a shared point. Align a
+  trace or the picked boundary horizontally or vertically in the view.
 - Same-layer exact coincidence-site lattice (CSL) detection and local near-pair
   matching.
 - Vector measurements in both grain coordinate frames, including axial
@@ -44,7 +47,7 @@ G1/G2 atom counts, and a cross-grain vector after selected-cell bulk strain.
 - Manual common cells with symmetry completion after the first edge,
   parallelogram completion after three vertices, separate G1/G2 atom counts
   and optional uniform strain fitting.
-- Automatic homogeneous-strain common-cell search, annotated PNG export, and
+- Annotated PNG export and
   atoms-only PNG/SVG export with white or transparent backgrounds.
 - Save and restore sessions, with count, vector and strain CSV tables in one file.
 - NumPy-based numerical functions usable independently of the viewer.
@@ -125,7 +128,7 @@ same-layer exact coincidences.
    **G2 A**, etc. For a first selection, click **No layers**, then enable
    **G1 A** and **G2 A**. Coincidence and local-pair markers require the layer to
    be visible in both grains. Enable **Automatic common cell** to display an
-   available exact or strain-search cell; **Fit cell** frames it in the view.
+   available exact or fitted cell; **Fit cell** frames it in the view.
 3. **Navigate.** Drag to pan and use the wheel to zoom. Under **VIEW /
    PERFORMANCE → VIEW**, **Field size** selects a wider or narrower region;
    **Center view** (`C`) returns to the origin at the current zoom.
@@ -194,25 +197,20 @@ Press `Esc` to stop picking while retaining existing selections. Pressing `R`
 or `V` starts a fresh boundary or vector selection. Click near a visible atom
 or eligible cell marker; background clicks do not create arbitrary vertices.
 
-For inexact orientations, expand **NEAR-CSL**, select a **Method**, and click
-**Enable Near-CSL**:
-
-| Method | How to use it | Effect |
-| --- | --- | --- |
-| **Local matching · no bulk strain** | Adjust **Local pair distance** (default 0.1 a₀); inspect purple midpoint markers and use them for manual cell picks | Finds nearby same-layer pairs while preserving the atom positions |
-| **Homogeneous strain + periodic cell** | Set **Max principal strain** and **Search index bound**, then choose a returned candidate | Automatically applies the first result, or the candidate you select, to both grains |
+For local matching, open **NEAR-CSL** and click **Enable Near-CSL**.
+Adjust **Local pair distance** (default 0.1 a₀) to inspect mutually nearest
+pairs at their actual positions. Purple midpoints can be used for cell picks.
 
 A manually selected local cell containing at least one near pair can also be
 fitted with **Apply bulk strain to selected cell** in **MANUAL COMMON CELL**.
 Set its strain and rotation limits before applying; **Restore original local
-structure** returns to the original geometry. This operation has a separate
-apply step from the automatic search.
+structure** returns to the original geometry.
 
 For control-by-control instructions, selection rules, result interpretation
 and troubleshooting, see the [English GUI guide](https://yazhuoliu.com/DichromaticMap/docs/en/index.html#gui-overview)
 or [中文 GUI 使用指南](https://yazhuoliu.com/DichromaticMap/docs/zh/index.html#gui-overview). Detailed workflows cover
 [vector measurements](https://yazhuoliu.com/DichromaticMap/docs/en/index.html#gui-vector),
-[Near-CSL methods](https://yazhuoliu.com/DichromaticMap/docs/en/index.html#gui-near-csl), and
+[Near-CSL matching](https://yazhuoliu.com/DichromaticMap/docs/en/index.html#gui-near-csl), and
 [manual cells and counts](https://yazhuoliu.com/DichromaticMap/docs/en/index.html#gui-manual-cell).
 
 ## Python usage
@@ -259,7 +257,7 @@ The online workspace follows the desktop viewer's plot-and-controls layout.
 It runs the existing NumPy numerical core in a browser Web Worker through
 Pyodide; the browser downloads Python and NumPy when the workspace opens, then
 computes locally. No calculation server is used. It supports projected
-grains, exact CSL, local near pairs, periodic-cell strain search, vector and
+grains, exact CSL, local near pairs, vector and
 manual-cell measurements, selected-cell strain, PNG/SVG export, and `.dmap`
 session import/export. The desktop app remains the reference interface.
 

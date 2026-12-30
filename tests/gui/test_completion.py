@@ -148,8 +148,6 @@ def test_exact_csl_completion_without_near_csl(gui, lattice, axis, picked_count)
     pick_exact_cell(gui, window)
     corners = cell_corners(window.common_cell)
     controls.manual_clear_button.click()
-    # Neither enabling Near-CSL nor selecting its local method is required.
-    controls.near_method_combo.setCurrentIndex(controls.near_method_combo.findData("strain"))
     assert not state.near_enabled
     assert not window.local_active
     controls.manual_pick_button.click()

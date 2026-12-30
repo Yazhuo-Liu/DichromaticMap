@@ -112,8 +112,8 @@ def test_absolute_edits_roundtrip_as_ordinary_incremental_session(tmp_path):
               {"delta": [2, 0], "bounds": None}]
     state.grain_displacements = [set_whole_grain_displacement(legacy, [4, 0]), []]
     settings = dict(region_states=(True,) * 4, manual_visible=False,
-                    show_common_cell=False, local_distance=.05, strain_percent=2.,
-                    search_index=12, manual_strain_percent=2., manual_rotation_deg=1.)
+                    show_common_cell=False, local_distance=.05,
+                    manual_strain_percent=2., manual_rotation_deg=1.)
     path = tmp_path / "absolute-offset.dmap"
     save_session(path, state, settings, (-5, 5, -5, 5))
     with zipfile.ZipFile(path) as archive:

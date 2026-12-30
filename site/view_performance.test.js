@@ -46,7 +46,7 @@ vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, "use.js"), "utf8") + `
   metadata = {layers:2, max_angle:90, presets:[], reference_labels:[], layer_spacing:1, axial_period:1};
   globalThis.app = {state, draw, scheduleDraw, exportPNG, visiblePoints, visibleCSL, visibleLocal, visibleData, screen,
-    viewSize, coveredView, searchNear, cancelNearSearch, nearestAtom, nearestCommon, resolveCommon, setStatus, updateSummary, drawAtoms, sessionState,
+    viewSize, coveredView, nearestAtom, nearestCommon, resolveCommon, setStatus, updateSummary, drawAtoms, sessionState,
     setPattern(value) {pattern = value; renderCoverage = {signature:JSON.stringify(currentRenderParameters()),
       center: [0,0], width:1e6, height:1e6};}};
 `, sandbox);
@@ -104,7 +104,7 @@ assert.equal(app.nearestAtom(pickX+15,pickY),null);
 const localOnly = renderData.decodeRenderResult({format:"dichromatic-map-render-v1",metadata:{},
   grains:[new Float64Array(),new Float64Array()],coincidences:new Float64Array(),
   local:new Float64Array([-.02,0,.02,0,0])});
-app.state.nearEnabled=true; app.state.nearMethod="local"; app.setPattern(localOnly);
+app.state.nearEnabled=true; app.setPattern(localOnly);
 const localPick = app.nearestCommon(pickX,pickY);
 assert.equal(localPick.source,"local");
 assert.deepEqual(JSON.parse(JSON.stringify(localPick.endpoints)),[[-.02,0],[.02,0]]);
@@ -136,7 +136,7 @@ function verify() {
   }
   assert.deepEqual(Array.from(app.visibleCSL()), pattern.coincidences.filter(p =>
     app.state.visibleLayers.every(layers=>layers.has(p[2])) && referenceVisible(p,0) && referenceVisible(p,1)));
-  const local=app.state.nearEnabled && app.state.nearMethod==="local" ? pattern.local.filter(pair=>{
+  const local=app.state.nearEnabled ? pattern.local.filter(pair=>{
     const [x,y]=app.screen([(pair[0]+pair[2])/2,(pair[1]+pair[3])/2]);
     return app.state.visibleLayers.every(layers=>layers.has(pair[4])) &&
       referenceSideVisible(pair,0) && referenceSideVisible(pair.slice(2),1) &&
@@ -208,18 +208,16 @@ app.setPattern(pattern);
 app.state.center = [0,0]; app.state.displayRotation = 45; app.state.width=12; app.state.height=9;
 assert.equal(app.coveredView({center:[0,0],width:16,height:16}),true);
 assert.equal(app.coveredView({center:[0,0],width:12,height:9}),false,"rotation corners must be covered");
-app.state.nearEnabled=true; app.state.nearMethod="strain";
+app.state.nearEnabled=true;
 messages.length=0;
 for (let i=0;i<10;i++) {node("angle-slider").value=String(39+i*.1); node("angle-slider").handlers.input();}
-assert.equal(messages.filter(m=>m.request?.action==="near_search").length,0,"slider input waits for quiet time");
-assert.equal([...timers.values()].filter(t=>t.delay===150).length,1);
-for (const [id,timer] of [...timers]) if (timer.delay===150) {timers.delete(id); timer.callback();}
-const searches = messages.filter(m=>m.request?.action==="near_search");
-assert.equal(searches.length,1); assert.equal(searches[0].request.angle,39.9);
-app.searchNear(); app.cancelNearSearch();
-assert.equal([...timers.values()].filter(t=>t.delay===150).length,0,"disabling search clears delayed work");
-assert(messages.some(m=>m.type==="cancel" && m.action==="near_search"));
-console.log("Viewport filtering, frame coalescing, backing-store reuse, and latest-angle search passed.");
+assert.equal(messages.filter(m=>m.request?.action==="render").length,0,"slider input waits for quiet time");
+assert.equal([...timers.values()].filter(t=>t.delay===45).length,1);
+for (const [id,timer] of [...timers]) if (timer.delay===45) {timers.delete(id); timer.callback();}
+const renders = messages.filter(m=>m.request?.action==="render");
+assert.equal(renders.length,1); assert.equal(renders[0].request.angle,39.9);
+assert.equal(renders[0].request.local_matching,true);
+console.log("Viewport filtering, frame coalescing, backing-store reuse, and latest-angle rendering passed.");
 
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

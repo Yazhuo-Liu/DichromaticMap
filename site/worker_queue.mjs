@@ -1,10 +1,9 @@
-// Keep obsolete numerical work out of the queue. Search steps return to the
-// event loop so new requests and cancellation messages can be observed.
+// Allow newer renders and cancellations to supersede queued work.
 function yieldWorkerTask() {
   return new Promise(resolve => {
     if (typeof MessageChannel === "undefined") { setTimeout(resolve, 0); return; }
     // Nested timers are clamped to 4 ms in browsers. A posted message yields
-    // a task without adding that fixed delay to every numerical search row.
+    // a task without adding that fixed delay to each request.
     const channel = new MessageChannel();
     channel.port1.onmessage = () => {
       channel.port1.close();
@@ -16,14 +15,12 @@ function yieldWorkerTask() {
 }
 
 export class LatestRequestQueue {
-  constructor({execute, startSearch, post, yieldTask = yieldWorkerTask}) {
+  constructor({execute, post, yieldTask = yieldWorkerTask}) {
     this.execute = execute;
-    this.startSearch = startSearch;
     this.post = post;
     this.yieldTask = yieldTask;
     this.pending = [];
     this.activeTask = null;
-    this.search = null;
     this.running = false;
     this.idleWaiters = [];
   }
@@ -34,7 +31,7 @@ export class LatestRequestQueue {
       return;
     }
     const action = message.request?.action;
-    if (action === "render" || action === "near_search") this.cancel(action);
+    if (action === "render") this.cancel(action);
     this.pending.push({...message, cancelled: false, settled: false});
     void this.pump();
   }
@@ -44,7 +41,6 @@ export class LatestRequestQueue {
     for (const job of this.pending) if (matches(job)) this.cancelJob(job);
     this.pending = this.pending.filter(job => !job.cancelled);
     if (this.activeTask && matches(this.activeTask)) this.cancelJob(this.activeTask);
-    if (this.search && matches(this.search.job)) this.cancelJob(this.search.job);
   }
 
   cancelJob(job) {
@@ -67,7 +63,7 @@ export class LatestRequestQueue {
   }
 
   whenIdle() {
-    return this.running || this.pending.length || this.search
+    return this.running || this.pending.length
       ? new Promise(resolve => this.idleWaiters.push(resolve)) : Promise.resolve();
   }
 
@@ -75,43 +71,14 @@ export class LatestRequestQueue {
     if (this.running) return;
     this.running = true;
     try {
-      while (this.pending.length || this.search) {
-        if (this.search?.job.cancelled) {
-          this.search.handle.dispose();
-          this.search = null;
-        }
-        // Render, picking and session actions take precedence over the next
-        // search block; a long search cannot hold up these user interactions.
-        const index = this.pending.findIndex(job => job.request.action !== "near_search");
-        const job = index >= 0 ? this.pending.splice(index, 1)[0]
-          : !this.search ? this.pending.shift() : null;
-        if (job) {
-          this.activeTask = job;
-          try {
-            if (job.request.action === "near_search") {
-              const handle = await this.startSearch(job.request, () => job.cancelled);
-              if (job.cancelled) handle?.dispose();
-              else this.search = {job, handle};
-            } else {
-              const output = await this.execute(job.request, () => job.cancelled);
-              if (!job.cancelled) this.finish(job, output);
-            }
-          } catch (error) { this.fail(job, error); }
-          finally { this.activeTask = null; }
-        } else if (this.search) {
-          const {job: searchJob, handle} = this.search;
-          try {
-            if (await handle.step()) {
-              if (!searchJob.cancelled) this.finish(searchJob, await handle.finish());
-              handle.dispose();
-              this.search = null;
-            }
-          } catch (error) {
-            this.fail(searchJob, error);
-            handle.dispose();
-            this.search = null;
-          }
-        }
+      while (this.pending.length) {
+        const job = this.pending.shift();
+        this.activeTask = job;
+        try {
+          const output = await this.execute(job.request, () => job.cancelled);
+          if (!job.cancelled) this.finish(job, output);
+        } catch (error) { this.fail(job, error); }
+        finally { this.activeTask = null; }
         // A resolved Promise alone would only yield to microtasks, starving
         // Worker message events. Yield a task after every bounded operation.
         await this.yieldTask();

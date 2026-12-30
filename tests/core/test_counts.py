@@ -2,8 +2,8 @@
 
 import unittest
 import numpy as np
-from dichromatic_map import cells as cell_ops, crystal, matching, strain as strain_ops
-from .helpers import corners, fcc22_diamond_pairs
+from dichromatic_map import cells as cell_ops, crystal, matching
+from .helpers import corners, fcc22_diamond_pairs, fcc395_cell
 
 class CountingTests(unittest.TestCase):
     def test_sc_100_single_layer_square_has_integer_site_counts(self):
@@ -130,10 +130,7 @@ class CountingTests(unittest.TestCase):
                 np.testing.assert_array_equal(
                     larger.half_open.sum(axis=1), 4 * np.array(cell.atoms)
                 )
-        i, j = strain_ops.candidate_vectors(39.5, 2, 12)
-        cell = strain_ops.pareto_cells(
-            strain_ops.solve_cells_chunk(39.5, 2, i, j, 0, len(i))[1]
-        )[0]
+        cell = fcc395_cell()
         result = cell_ops.count_cell_atoms(corners(cell), 39.5, (cell.f1, cell.f2))
         np.testing.assert_array_equal(result.half_open.sum(axis=1), cell.atoms)
 

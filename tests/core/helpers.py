@@ -1,8 +1,7 @@
 """Small deterministic numerical examples shared by core tests."""
 
-from functools import lru_cache
 import numpy as np
-from dichromatic_map import crystal, matching, strain
+from dichromatic_map import cells, crystal, matching, strain
 
 
 def rotation(angle):
@@ -10,12 +9,19 @@ def rotation(angle):
     return np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
 
 
-@lru_cache(maxsize=16)
-def solve(lattice, axis, angle, percent=2.0, extent=12):
-    first, second = strain.candidate_vectors(angle, percent, extent, lattice, axis)
-    return strain.pareto_cells(strain.solve_cells_chunk(
-        angle, percent, first, second, 0, len(first), lattice, axis
-    )[1])
+def fit_integer_cell(angle, m1, m2, **crystal_parameters):
+    """Fit explicitly selected A-layer translations with no extra rotation."""
+    uv = np.array([[0, 0], [1, 0], [1, 1], [0, 1]])
+    first, second = cells.bases(angle, **crystal_parameters)
+    vertices = np.stack((uv @ (first @ m1).T, uv @ (second @ m2).T))
+    return strain.strain_selected_cell(
+        vertices, angle, max_rotation_deg=0, **crystal_parameters
+    ).cell
+
+
+def fcc395_cell():
+    """A sheared FCC [110] example with 90 A-layer atoms per grain."""
+    return fit_integer_cell(39.5, [[11, -8], [3, 6]], [[6, -12], [7, 1]])
 
 
 def corners(cell):

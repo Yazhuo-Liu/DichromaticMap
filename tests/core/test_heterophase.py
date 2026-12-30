@@ -16,14 +16,15 @@ from dichromatic_map.matching import (
     exact_csl_cell, local_near_pairs, projected_coincidence_sites, projected_near_pairs,
 )
 from dichromatic_map.state import CellVertex, PatternParameters, PatternState
-from dichromatic_map.strain import find_strained_cells, strain_selected_cell, tensor_readout
+from .helpers import fit_integer_cell
+from dichromatic_map.strain import strain_selected_cell, tensor_readout
 
 FE = dict(lattice=("FCC", "BCC"), axis=("110", "111"), scale=2.87 / 3.59)
 # Kurdjumov-Sachs about FCC [110] || BCC [111], exactly as the viewer snaps it.
 KS = crystal.angle_presets(FE["lattice"], FE["axis"])[0].angle_deg
 SETTINGS = dict(region_states=(True, True, True, True), manual_visible=False,
-                show_common_cell=True, local_distance=0.1, strain_percent=2.0,
-                search_index=12, manual_strain_percent=2.0, manual_rotation_deg=1.0)
+                show_common_cell=True, local_distance=0.1,
+                manual_strain_percent=2.0, manual_rotation_deg=1.0)
 VIEW = (-6.0, 6.0, -4.5, 4.5)
 
 
@@ -164,12 +165,11 @@ def test_same_layer_pairs_keep_both_layer_fields_equal():
 
 @pytest.fixture(scope="module")
 def ks_cell():
-    cells = find_strained_cells(KS, 2.0, 12, FE["lattice"], FE["axis"], FE["scale"])
-    assert cells
-    return cells[0]
+    # Four explicit KS vertices spanning 14 FCC and 9 BCC layer sites.
+    return fit_integer_cell(KS, [[-3, -4], [2, -2]], [[3, 0], [-1, 3]], **FE)
 
 
-def test_two_grain_strain_search_certifies_common_translations(ks_cell):
+def test_two_grain_selected_cell_certifies_common_translations(ks_cell):
     pair = ks_cell.crystal
     assert pair == crystal.bicrystal(**FE)
     b1, b2 = bases(KS, pair)
@@ -183,7 +183,7 @@ def test_two_grain_strain_search_certifies_common_translations(ks_cell):
 
 
 def cell_polygons(cell, angle, origin_layers=(0, 0)):
-    """Original atom vertices of a search cell, starting at each grain's layer origin."""
+    """Original atom vertices of a selected cell, starting at each grain's layer origin."""
     pair = cell.crystal
     polygons = []
     for grain, (basis, matrix, layer) in enumerate(zip(bases(angle, pair), (cell.m1, cell.m2),
@@ -255,10 +255,7 @@ def heterophase_state(ks_cell):
                                            lattice2="BCC", axis2="111",
                                            lattice_constant=3.59, lattice_ratio=2.87 / 3.59))
     assert state.crystal == ks_cell.crystal
-    state.near_enabled = True
-    state.near_method = "strain"
     state.near_cell = ks_cell
-    state.near_solutions = [ks_cell]
     state.deformations = (ks_cell.f1, ks_cell.f2)
     polygons = cell_polygons(ks_cell, KS, (1, 2))
     # Actual endpoints of the applied (translation-free) deformations.

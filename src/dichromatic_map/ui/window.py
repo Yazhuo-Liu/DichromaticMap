@@ -59,7 +59,6 @@ from ..state import (
 from ..strain import strain_selected_cell, selected_cell_strain_readout, tensor_readout
 from ..compute import (
     ComputeSession,
-    NearSearch,
     cell_count_worker,
     generate_grain_worker,
     coincidence_layers_worker,
@@ -123,8 +122,6 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     manual_vertices = _component_property("state", "manual_vertices")
     near_cell = _component_property("state", "near_cell")
     near_enabled = _component_property("state", "near_enabled")
-    near_method = _component_property("state", "near_method")
-    near_solutions = _component_property("state", "near_solutions")
     parameters = _component_property("state", "parameters")
     pending_angle = _component_property("state", "pending_angle")
     presets = _component_property("state", "presets")
@@ -147,7 +144,6 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     manual_count_running_key = _component_property(
         "compute", "manual_count_running_key"
     )
-    near_search = _component_property("compute", "near_search")
     parallel_futures = _component_property("compute", "parallel_futures")
     parallel_generation = _component_property("compute", "parallel_generation")
     parallel_payload = _component_property("compute", "parallel_payload")
@@ -199,10 +195,8 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     manual_undo_button = _component_property("controls", "manual_undo_button")
     manual_visible_check = _component_property("controls", "manual_visible_check")
     near_button = _component_property("controls", "near_button")
-    near_combo = _component_property("controls", "near_combo")
     near_form = _component_property("controls", "near_form")
     near_info = _component_property("controls", "near_info")
-    near_method_combo = _component_property("controls", "near_method_combo")
     near_section = _component_property("controls", "near_section")
     no_layers_button = _component_property("controls", "no_layers_button")
     orientation_layers_tabs = _component_property("controls", "orientation_layers_tabs")
@@ -214,10 +208,8 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     rotation_slider = _component_property("controls", "rotation_slider")
     rotation_spin = _component_property("controls", "rotation_spin")
     scale_stop_buttons = _component_property("controls", "scale_stop_buttons")
-    search_index_spin = _component_property("controls", "search_index_spin")
     second_bicrystal_button = _component_property("controls", "second_bicrystal_button")
     status_label = _component_property("controls", "status_label")
-    strain_spin = _component_property("controls", "strain_spin")
     structure_combo = _component_property("controls", "structure_combo")
     vector_button = _component_property("controls", "vector_button")
     vector_options_widget = _component_property("controls", "vector_options_widget")
@@ -351,10 +343,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.near_debounce_timer = QtCore.QTimer(self)
         self.near_debounce_timer.setSingleShot(True)
         self.near_debounce_timer.setInterval(250)
-        self.near_debounce_timer.timeout.connect(self._start_near_search)
-        self.near_poll_timer = QtCore.QTimer(self)
-        self.near_poll_timer.setInterval(25)
-        self.near_poll_timer.timeout.connect(self._poll_near_search)
+        self.near_debounce_timer.timeout.connect(self._start_local_matching)
         self.manual_count_timer = QtCore.QTimer(self)
         self.manual_count_timer.setInterval(30)
         self.manual_count_timer.timeout.connect(self._poll_manual_count)
@@ -422,6 +411,60 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     def _on_reference_axes_toggled(self, visible):
         self.state.show_reference_axes = bool(visible)
         self.plot._update_reference_axes()
+
+    def _on_guide_options(self, *_args):
+        enabled = self.controls.guide_check.isChecked()
+        self.state.guides.update(
+            enabled=enabled,
+            families=[[family for family, check in checks.items() if check.isChecked()]
+                      for checks in self.controls.guide_checks],
+            label=self.controls.guide_label_combo.currentData(),
+        )
+        if not enabled and self.state.interaction_mode == "guide":
+            self._set_mode("idle")
+        self.controls._sync_alignment_targets()
+        self.plot.guide_item.refresh()
+
+    def _alignment_targets(self):
+        # Use crystallographic labels for identity, never a mutable list index.
+        targets = {
+            f"G{item['grain']+1}  {item['plane']}  {item['direction']}": item["vector"]
+            for item in self.plot.guide_item.active()
+        }
+        if len(self.state.selected_points) == 2:
+            first, second = self.state.selected_points
+            if np.linalg.norm(second - first) > 1e-12:
+                targets["GB"] = second - first
+        return targets
+
+    def _align_guide(self, target):
+        self._flush_display_rotation()
+        if self.angle_preview_timer.isActive():
+            self._finish_angle_update()
+        # Re-evaluate F R t after any change to orientation or strain.
+        vector = self._alignment_targets().get(self.controls.guide_align_combo.currentText())
+        if vector is None:
+            return
+        x, y = vector
+        current = self.state.display_rotation_deg
+        # A trace is unoriented. Choose the nearest equivalent line, preferring
+        # the clockwise quarter-turn at a tie, and keep full precision.
+        delta = (target - np.degrees(np.arctan2(y, x)) - current + 90) % 180 - 90
+        if delta > 90 - 1e-10:
+            delta -= 180
+        self._apply_display_rotation((current + delta + 180) % 360 - 180)
+
+    def _pick_guide_anchor(self, checked):
+        if checked:
+            self.controls.guide_check.setChecked(True)
+        self._set_mode("guide" if checked else "idle")
+
+    def _set_guide_anchor(self, position):
+        self.state.guides["anchor"] = list(map(float, position))
+        self.controls._sync_guide_controls()
+        self.plot.guide_item.refresh()
+        if self.state.interaction_mode == "guide":
+            self._set_mode("idle")
 
     def _has_displacements(self):
         return any(self.state.grain_displacements)
@@ -637,23 +680,14 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
 
     def _replace_displacements(self, histories, message, selection=None):
         self.near_debounce_timer.stop()
-        self.near_poll_timer.stop()
-        if self.compute.near_search is not None:
-            self.compute.near_search.cancel()
         self._cancel_parallel_work()
         self.state.grain_displacements = histories
         # F and uniform translations are the physical base of these moves;
         # remove stale fit claims without changing that base structure.
         self.state.near_cell = None
-        self.state.near_solutions = []
         self.state.manual_strain_fit = None
         self.state.manual_unstrained_vertices = None
         self.state.manual_unstrained_cutoff = None
-        self.state.near_method = "local"
-        with QtCore.QSignalBlocker(self.controls.near_method_combo):
-            self.controls.near_method_combo.setCurrentIndex(self.controls.near_method_combo.findData("local"))
-        with QtCore.QSignalBlocker(self.controls.near_combo):
-            self.controls.near_combo.clear()
         boundary = [point.copy() for point in self.state.selected_points]
         self._clear_lattice_selections(reset_translation_undo=False)
         self._restore_translation_selection(selection)
@@ -780,15 +814,6 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.controls.manual_strain_details.setVisible(active)
         if not active:
             self.controls.manual_strain_details.clear()
-        with QtCore.QSignalBlocker(self.controls.near_method_combo):
-            self.controls.near_method_combo.setItemText(
-                0,
-                (
-                    "Local cell · bulk strain applied"
-                    if active
-                    else "Local matching · no bulk strain"
-                ),
-            )
         custom = self._has_displacements() or self._custom_position_base()
         ready = (
             not custom
@@ -871,9 +896,6 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         vertices = self.state.manual_vertices
         cutoff = self.state.manual_local_cutoff
         self.near_debounce_timer.stop()
-        self.near_poll_timer.stop()
-        if self.compute.near_search is not None:
-            self.compute.near_search.cancel()
         self._cancel_parallel_work()
         self._clear_lattice_selections()
         self.state.manual_unstrained_vertices = vertices
@@ -970,7 +992,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
 
     def _manual_completion_available(self):
         # Completion operates on original lattice coordinates. It does not
-        # depend on the Near-CSL toggle or the selected matching method.
+        # depend on the Near-CSL toggle.
         return (
             self.state.manual_strain_fit is None
             and self.state.near_cell is None
@@ -1452,6 +1474,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         )
 
     def _update_geometry_labels(self):
+        self.controls._sync_guide_controls()
         self.plot._update_reference_axes()
         crystal = self.state.crystal
         model = self.state.geometry
@@ -1592,12 +1615,9 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             self.coincidence_timer,
             self.view_refresh_timer,
             self.near_debounce_timer,
-            self.near_poll_timer,
         ):
             timer.stop()
         self._cancel_parallel_work()
-        if self.compute.near_search is not None:
-            self.compute.near_search.cancel()
         self._clear_lattice_selections()
         self.state.grain_displacements = [[], []]
         self._set_translation_offset([0, 0])
@@ -1639,7 +1659,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.state.buffer_bounds = None
         self._update_title()
         if self.state.near_enabled:
-            self._queue_near_search()
+            self._queue_local_matching()
         else:
             self._start_parallel_regeneration(True)
             self.controls.near_info.setPlainText(
@@ -1678,7 +1698,8 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         if self.state.near_cell is not None:
             self._clear_lattice_selections()
         self.state.near_cell = None
-        self.state.near_solutions = []
+        if not self.state.near_enabled:
+            self.controls.near_info.setPlainText("Off. Local matching disabled.")
         if not preserve_base:
             self.state.deformations = (np.eye(2), np.eye(2))
             self.state.translations = np.zeros((2, 2))
@@ -1690,19 +1711,13 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         )
         # A geometry switch can be between updating its model and rebuilding
         # per-layer plot items here; do not rebuild the legend in that interval.
-        self.controls.local_distance_spin.setEnabled(self.local_active)
+        self._sync_near_buttons()
         self._sync_manual_strain_controls()
         self.plot._update_common_cell()
-        with QtCore.QSignalBlocker(self.controls.near_combo):
-            self.controls.near_combo.clear()
 
     @property
     def local_active(self):
-        return (
-            self.state.near_enabled
-            and self.state.near_method == "local"
-            and self.state.manual_strain_fit is None
-        )
+        return self.state.near_enabled and self.state.near_cell is None
 
     def _clear_local_pairs(self):
         self.state.local_pairs = LocalPairs.empty()
@@ -1711,42 +1726,28 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.plot._set_scatter(self.plot.local_match_item, np.empty((0, 2)))
         self.plot.local_link_item.setData([], [])
 
-    def _sync_near_controls(self):
-        custom = self._has_displacements() or self._custom_position_base()
-        index = self.controls.near_method_combo.findData("strain")
-        self.controls.near_method_combo.model().item(index).setEnabled(not custom)
-        strain_method = self.state.near_method == "strain"
-        strained = self.state.near_enabled and strain_method and not custom
-        for control in (
-            self.controls.strain_spin,
-            self.controls.search_index_spin,
-            self.controls.near_combo,
-        ):
-            control.setEnabled(strained)
-            control.setVisible(strain_method)
-            if control is not self.controls.near_combo:
-                self.controls.near_form.labelForField(control).setVisible(strain_method)
+    def _sync_near_buttons(self):
+        imported = self.state.near_cell is not None and self.state.manual_strain_fit is None
+        self.controls.restore_imported_button.setVisible(imported)
+        self.controls.near_button.setEnabled(self.state.near_cell is None)
+        self.controls.near_button.setToolTip(
+            "Restore the original structure before changing local matching."
+            if self.state.near_cell is not None else "Toggle mutual nearest-pair markers."
+        )
         self.controls.local_distance_spin.setEnabled(self.local_active)
-        self.controls.local_distance_spin.setVisible(not strain_method)
-        self.controls.near_form.labelForField(
-            self.controls.local_distance_spin
-        ).setVisible(not strain_method)
+
+    def _sync_near_controls(self):
+        self._sync_near_buttons()
         self.plot._rebuild_legend()
         self._sync_manual_strain_controls()
 
-    def _on_near_method_changed(self, *_args):
-        if self.controls.near_method_combo.currentData() == "strain" and (self._has_displacements() or self._custom_position_base()):
-            with QtCore.QSignalBlocker(self.controls.near_method_combo):
-                self.controls.near_method_combo.setCurrentIndex(self.controls.near_method_combo.findData("local"))
+    def _restore_imported_cell(self):
+        if self.state.near_cell is None or self.state.manual_strain_fit is not None:
             return
-        self.state.near_method = self.controls.near_method_combo.currentData()
-        self._sync_near_controls()
-        if self.state.near_enabled:
-            self._queue_near_search()
-        else:
-            self.controls.near_info.setPlainText(
-                "Off. Enable Near-CSL to run the selected method."
-            )
+        self._cancel_parallel_work()
+        self._clear_near_cell()
+        self.controls.near_info.setPlainText("Off. Original unstrained lattices restored.")
+        self._start_parallel_regeneration(True)
         self._update_title()
 
     def _toggle_near(self, enabled):
@@ -1757,135 +1758,33 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             "Disable Near-CSL" if enabled else "Enable Near-CSL"
         )
         if enabled:
-            self._queue_near_search()
+            self._queue_local_matching()
         else:
             self.near_debounce_timer.stop()
-            self.near_poll_timer.stop()
-            if self.compute.near_search is not None:
-                self.compute.near_search.cancel()
-            self._clear_local_pairs()
-            self._clear_near_cell()
-            self._cancel_parallel_work()
-            self._start_parallel_regeneration(True)
-            self.controls.near_info.setPlainText(
-                "Off. Manual positions and their bulk deformation are retained."
-                if self._has_displacements() or self._custom_position_base()
-                else "Off. Original unstrained lattices restored."
-            )
-        self._update_title()
-
-    def _queue_near_search(self, *_args):
-        if not self.state.near_enabled:
-            return
-        if (
-            self.state.manual_strain_fit is not None
-            and self.state.near_method == "local"
-        ):
-            return  # Keep selected-cell strain on worker-count changes / fallback.
-        self._invalidate_manual_local_source()
-        self.near_debounce_timer.stop()
-        self.near_poll_timer.stop()
-        if self.compute.near_search is not None:
-            self.compute.near_search.cancel()
-        self._clear_local_pairs()
-        self._clear_near_cell()
-        if self.local_active:
-            # A threshold change only changes annotations, preserving picks.
-            # Rebuild only if switching away from strain or needing a halo.
             if self.compute.parallel_stage == "local":
                 self._cancel_parallel_work()
-            if (
-                self.state.grain_signature != self._geometry_signature()
-                or not self.plot._buffer_contains_view()
-            ):
-                self._start_parallel_regeneration(True)
-            else:
-                self.near_debounce_timer.start()
-            self.plot._update_local_overlay()
-            self._update_title()
-            return
-        self._cancel_parallel_work()
-        self._start_parallel_regeneration(True)
-        self.controls.near_info.setPlainText("Waiting for parameters to settle…")
-        self.near_debounce_timer.start()
+            self._clear_local_pairs()
+            self.controls.near_info.setPlainText("Off. Local matching disabled.")
+        self._update_title()
 
-    def _start_near_search(self):
-        if not self.state.near_enabled or self.state.manual_strain_fit is not None:
+    def _queue_local_matching(self, *_args):
+        if not self.local_active:
             return
-        if self.local_active:
-            self._start_local_matching()
-            return
-        if self._has_displacements() or self._custom_position_base():
-            return
-        if self.compute.near_search is None:
-            self.compute.near_search = NearSearch(
-                self.compute.worker_count, executor=self.compute.thread_executor()
-            )
-        self.compute.near_search.request(
-            self.state.angle_deg,
-            self.controls.strain_spin.value(),
-            self.controls.search_index_spin.value(),
-            lattice=self.state.crystal.lattice,
-            axis=self.state.crystal.axis,
-            scale=self.state.crystal.scale,
-        )
-        self.near_poll_timer.start()
-        self._poll_near_search()  # Cached complete searches need no timer delay.
-
-    def _poll_near_search(self):
+        self.near_debounce_timer.stop()
+        self._clear_local_pairs()
+        # A threshold change only changes annotations, preserving picks.
+        # Regenerate the buffer only when a larger halo is needed.
+        if self.compute.parallel_stage == "local":
+            self._cancel_parallel_work()
         if (
-            self.compute.near_search is None
-            or not self.state.near_enabled
-            or self.state.near_method != "strain"
-            or self._has_displacements()
-            or self._custom_position_base()
+            self.state.grain_signature != self._geometry_signature()
+            or not self.plot._buffer_contains_view()
         ):
-            self.near_poll_timer.stop()
-            return
-        result = self.compute.near_search.poll()
-        if self.compute.near_search.error:
-            self.controls.near_info.setPlainText(
-                "Near-CSL search failed: " + self.compute.near_search.error
-            )
-            self.near_poll_timer.stop()
-        elif result is not None:
-            self.near_poll_timer.stop()
-            self.state.near_solutions = result
-            with QtCore.QSignalBlocker(self.controls.near_combo):
-                self.controls.near_combo.clear()
-                self.controls.near_combo.addItems([cell.label() for cell in result])
-            if result:
-                self._select_near_cell(0)
-            else:
-                self.controls.near_info.setPlainText(
-                    "No compatible cell found within this bounded search.\n"
-                    "Increase the index bound or principal strain limit.\nUnstrained lattices remain displayed."
-                )
-        elif self.compute.near_search.busy:
-            self.controls.near_info.setPlainText(
-                f"Searching strained periodic cells…\n"
-                f"{self.compute.near_search.completed}/{self.compute.near_search.total} chunks complete\n"
-                f"{self.compute.worker_count} workers; navigation remains available."
-            )
-
-    def _select_near_cell(self, index):
-        if (
-            not self.state.near_enabled
-            or self._has_displacements()
-            or self._custom_position_base()
-            or self.local_active
-            or not 0 <= index < len(self.state.near_solutions)
-        ):
-            return
-        self._cancel_parallel_work()
-        self._clear_lattice_selections()
-        self.state.near_cell = self.state.near_solutions[index]
-        self.state.deformations = (self.state.near_cell.f1, self.state.near_cell.f2)
-        self.controls.near_info.setPlainText(
-            tensor_readout(self.state.near_cell, self.state.angle_deg)
-        )
-        self.plot._update_common_cell()
-        self._start_parallel_regeneration(True)
+            self._start_parallel_regeneration(True)
+        else:
+            self.near_debounce_timer.start()
+        self.plot._update_local_overlay()
+        self._update_title()
 
     def _start_local_matching(self):
         if not self.local_active or len(self.state.grains) != 2:
@@ -1992,14 +1891,10 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             len(self.state.manual_vertices) == 4 and self.state.manual_counts is None
         )
         self._cancel_parallel_work()
-        self.near_poll_timer.stop()
-        if self.compute.near_search is not None:
-            self.compute.near_search.close()
-            self.compute.near_search = None
         self._configure_worker_pool(worker_count)
         self._start_parallel_regeneration(True)
         if self.state.near_enabled:
-            self._queue_near_search()
+            self._queue_local_matching()
         self._update_status(
             f"Compute pool changed to {self.compute.worker_count} workers."
         )
@@ -2281,10 +2176,6 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
                 self.plot._update_local_overlay()
             self._update_status(str(error))
             return
-        self.near_poll_timer.stop()
-        if self.compute.near_search is not None:
-            self.compute.near_search.close()
-            self.compute.near_search = None
         failed_executor = self.compute.executor
         self.compute.executor = None
         if failed_executor is not None:
@@ -2296,7 +2187,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.state.angle_update_active = False
         self._regenerate_buffer(compute_coincidences=True)
         if self.state.near_enabled:
-            self._queue_near_search()
+            self._queue_local_matching()
         self._update_status(
             f"Parallel calculation failed; using one process ({error})."
         )
@@ -2502,7 +2393,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             suffix = f"<br/>SELECTED-CELL BULK STRAIN · {100*self.state.near_cell.max_strain:.6f}% · ΔR₁/ΔR₂ = {fit.rotations_deg[0]:+.4f}°/{fit.rotations_deg[1]:+.4f}°"
         elif self.state.near_cell is not None:
             suffix = (
-                f" · STRAINED near-CSL · {100*self.state.near_cell.max_strain:.3f}%"
+                f" · IMPORTED CELL STRAIN · {100*self.state.near_cell.max_strain:.3f}%"
             )
         elif self.local_active:
             suffix += f" · LOCAL near-CSL · d ≤ {self.controls.local_distance_spin.value():.4f} a₀"
@@ -2544,9 +2435,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
                 self._set_translation_offset([0, 0])
                 self._clear_near_cell(reset_custom=True)
                 self._sync_translation_controls("Manual moves cleared by the angle change.")
-            if self.state.near_enabled:
-                if self.compute.near_search is not None:
-                    self.compute.near_search.cancel()
+            if self.state.near_enabled or self.state.near_cell is not None:
                 self.near_debounce_timer.stop()
                 self._clear_near_cell()
             self._cancel_parallel_work()
@@ -2574,7 +2463,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self._start_parallel_coincidences()
         self._update_title()
         if self.state.near_enabled:
-            self._queue_near_search()
+            self._queue_local_matching()
 
     def _on_preset_changed(self, combo_index: int) -> None:
         preset_index = self.controls.preset_combo.itemData(combo_index)
@@ -2582,9 +2471,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             return
         self._cancel_parallel_work()
         preset = self.state.presets[int(preset_index)]
-        if self.state.near_enabled:
-            if self.compute.near_search is not None:
-                self.compute.near_search.cancel()
+        if self.state.near_enabled or self.state.near_cell is not None:
             self._clear_near_cell()
         self.coincidence_timer.stop()
         self.state.pending_angle = preset.angle_deg
@@ -2632,6 +2519,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         del slider_blocker, spin_blocker, combo_blocker
 
     def _sync_context_controls(self) -> None:
+        self.controls._sync_alignment_targets()
         if hasattr(self.controls, "gb_region_widget"):
             self.controls.gb_region_widget.setVisible(
                 len(self.state.selected_points) == 2
@@ -2650,6 +2538,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         vector_blocker = QtCore.QSignalBlocker(self.controls.vector_button)
         self.controls.pick_gb_button.setChecked(mode == "boundary")
         self.controls.vector_button.setChecked(mode == "vector")
+        self.controls.guide_pick_button.setChecked(mode == "guide")
         with QtCore.QSignalBlocker(self.controls.translation_select_button):
             self.controls.translation_select_button.setChecked(mode == "translate")
         with QtCore.QSignalBlocker(self.controls.manual_pick_button):
@@ -2722,6 +2611,9 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             self._pick_manual_vertex(position)
             return
         atom, pixel_distance = self._nearest_atom(position)
+        if self.state.interaction_mode == "guide":
+            self._set_guide_anchor(atom.position if atom is not None and pixel_distance <= 13 else position)
+            return
         if atom is None or pixel_distance > 13.0:
             self._update_status("No atom nearby; the current selection is preserved.")
             return
@@ -2934,6 +2826,8 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
                     else ""
                 )
                 message = f"Manual cell · pick C{len(self.state.manual_vertices)+1}/4 around the perimeter{layer}"
+            elif self.state.interaction_mode == "guide":
+                message = "Guide origin · click an atom or an empty position"
             elif self.state.interaction_mode == "vector":
                 message = (
                     "Vector mode · click P1"
@@ -3047,7 +2941,6 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.view_refresh_timer.stop()
         self.view_counts_timer.stop()
         self.near_debounce_timer.stop()
-        self.near_poll_timer.stop()
         self.parallel_poll_timer.stop()
         self.session.close()
         self.compute.close()

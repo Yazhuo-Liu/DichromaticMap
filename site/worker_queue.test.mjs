@@ -34,7 +34,7 @@ test("Worker engine initialization retries after an initial download failure", a
   settledOnce(messages,[1,2]);
 });
 
-test("replace pending renders and searches, settle every obsolete request", async () => {
+test("replace pending renders, settle every obsolete request", async () => {
   const boot = deferred(), calls = [], messages = [];
   const queue = new LatestRequestQueue({
     execute: async (data, cancelled) => {
@@ -42,22 +42,17 @@ test("replace pending renders and searches, settle every obsolete request", asyn
       if (!cancelled()) calls.push(data.value);
       return {result: data.value};
     },
-    startSearch: async data => {
-      calls.push(data.value);
-      return {step: () => true, finish: () => ({result: data.value}), dispose() {}};
-    },
     post: message => messages.push(message),
   });
   queue.enqueue(request(0, "metadata"));
   queue.enqueue(request(1, "render"));
   queue.enqueue(request(2, "render"));
-  queue.enqueue(request(3, "near_search"));
-  queue.enqueue(request(4, "near_search"));
+  queue.enqueue(request(3, "vector"));
   boot.resolve();
   await queue.whenIdle();
-  assert.deepEqual(calls, [0, 2, 4]);
-  assert.deepEqual(messages.filter(message => message.name === "AbortError").map(message => message.id), [1, 3]);
-  settledOnce(messages, [0, 1, 2, 3, 4]);
+  assert.deepEqual(calls, [0, 2, 3]);
+  assert.deepEqual(messages.filter(message => message.name === "AbortError").map(message => message.id), [1]);
+  settledOnce(messages, [0, 1, 2, 3]);
 });
 
 test("supersede a render waiting for engine startup before expensive execution", async () => {
@@ -82,103 +77,26 @@ test("supersede a render waiting for engine startup before expensive execution",
   settledOnce(messages.map(item => item.message), [1, 2]);
 });
 
-test("yield search blocks, let user actions through, cancel and replace an active search", async () => {
-  const firstBlock = deferred(), calls = [], messages = [], disposed = [];
+test("explicit cancellation and errors do not strand later requests", async () => {
+  const boot = deferred(), messages = [];
   const queue = new LatestRequestQueue({
-    execute: async data => { calls.push(`${data.action}:${data.value}`); return {result: data.value}; },
-    startSearch: async data => {
-      calls.push(`start:${data.value}`);
-      let steps = 0;
-      return {
-        step: () => {
-          calls.push(`step:${data.value}`);
-          if (data.value === 1) firstBlock.resolve();
-          return ++steps === 3;
-        },
-        finish: () => { calls.push(`finish:${data.value}`); return {result: data.value}; },
-        dispose: () => disposed.push(data.value),
-      };
+    execute: async data => {
+      if (data.action === "render") await boot.promise;
+      if (data.action === "vector") throw new Error("bad request");
+      return {result: data.value};
     },
     post: message => messages.push(message),
   });
-  queue.enqueue(request(1, "near_search"));
-  await firstBlock.promise;
-  queue.enqueue(request(2, "render"));
-  queue.enqueue(request(3, "vector"));
-  queue.enqueue(request(4, "near_search"));
-  await queue.whenIdle();
-  assert.equal(calls.filter(call => call === "step:1").length, 1);
-  assert.ok(!calls.includes("finish:1"));
-  assert.ok(calls.indexOf("render:2") < calls.indexOf("start:4"));
-  assert.ok(calls.indexOf("vector:3") < calls.indexOf("start:4"));
-  assert.deepEqual(disposed, [1, 4]);
-  assert.equal(messages.find(message => message.id === 1).name, "AbortError");
-  settledOnce(messages, [1, 2, 3, 4]);
-});
-
-test("a render resumes between blocks without cancelling the ongoing search", async () => {
-  const firstBlock = deferred(), calls = [], messages = [];
-  const queue = new LatestRequestQueue({
-    execute: async () => { calls.push("render"); return {result: 2}; },
-    startSearch: async () => {
-      let steps = 0;
-      return {
-        step: () => { calls.push("step"); firstBlock.resolve(); return ++steps === 2; },
-        finish: () => { calls.push("finish"); return {result: 1}; }, dispose() {},
-      };
-    },
-    post: message => messages.push(message),
-  });
-  queue.enqueue(request(1, "near_search"));
-  await firstBlock.promise;
-  queue.enqueue(request(2, "render"));
-  await queue.whenIdle();
-  assert.deepEqual(calls, ["step", "render", "step", "finish"]);
-  assert.ok(messages.every(message => message.type === "result"));
-});
-
-test("explicit cancellation stops a search and errors do not strand later requests", async () => {
-  const firstBlock = deferred(), messages = [];
-  let steps = 0, disposed = 0;
-  const queue = new LatestRequestQueue({
-    execute: async () => { throw new Error("bad request"); },
-    startSearch: async () => ({
-      step: () => { steps++; firstBlock.resolve(); return false; },
-      finish: () => { throw new Error("cancelled search must not finish"); },
-      dispose: () => { disposed++; },
-    }),
-    post: message => messages.push(message),
-  });
-  queue.enqueue(request(1, "near_search"));
-  await firstBlock.promise;
-  queue.enqueue({type: "cancel", action: "near_search"});
+  queue.enqueue(request(1, "render"));
+  queue.enqueue({type: "cancel", action: "render"});
   queue.enqueue(request(2, "vector"));
+  queue.enqueue(request(3, "render"));
+  boot.resolve();
   await queue.whenIdle();
-  assert.equal(steps, 1);
-  assert.equal(disposed, 1);
   assert.equal(messages.find(message => message.id === 1).name, "AbortError");
   assert.equal(messages.find(message => message.id === 2).message, "bad request");
-  settledOnce(messages, [1, 2]);
-});
-
-test("failed search releases its state and a later request succeeds", async () => {
-  const messages = [], firstBlock = deferred();
-  let disposed = 0;
-  const queue = new LatestRequestQueue({
-    execute: async () => ({result: "ready"}),
-    startSearch: async () => ({
-      step: () => { firstBlock.resolve(); throw new Error("search failed"); },
-      dispose: () => { disposed++; },
-    }),
-    post: message => messages.push(message),
-  });
-  queue.enqueue(request(1, "near_search"));
-  await firstBlock.promise;
-  queue.enqueue(request(2, "render"));
-  await queue.whenIdle();
-  assert.equal(disposed, 1);
-  assert.equal(messages.find(message => message.id === 2).result, "ready");
-  settledOnce(messages, [1, 2]);
+  assert.equal(messages.find(message => message.id === 3).result, 3);
+  settledOnce(messages, [1, 2, 3]);
 });
 
 test("transfer render coordinates losslessly and preserve Array picking/session semantics", () => {
@@ -271,37 +189,4 @@ test("Worker downloads resources during NumPy startup and transfers copied Pyodi
   assert.deepEqual(released, ["grain0", "grain1", "csl"]);
   assert.deepEqual(destroyed, ["grain0", "grain1", "csl", "grains", "payload"]);
   settledOnce(messages, [1, 2]);
-});
-
-test("Worker resumes fixed Python blocks and releases the completed search proxy", async () => {
-  const source = (await readFile(new URL("./use_worker.js", import.meta.url), "utf8"))
-    .replace(/^import .+\n/gm, "");
-  const finished = deferred(), batches = [], messages = [], globals = new Map();
-  let destroyed = 0;
-  const pythonJob = {destroy: () => { destroyed++; }};
-  const runtime = {
-    globals, FS: {writeFile() {}}, loadPackage: async () => {},
-    runPython: code => {
-      if (code === "web_near_start(web_request)") return pythonJob;
-      if (code === "web_near_step(web_search)") {
-        assert.equal(globals.get("web_search"), pythonJob);
-        batches.push("fixed");
-        return batches.length === 5;
-      }
-      if (code === "web_near_finish(web_search)") return JSON.stringify([{label: "cell"}]);
-    },
-  };
-  const self = {postMessage: message => {
-    messages.push(message);
-    if (message.type === "result") finished.resolve();
-  }};
-  vm.runInNewContext(source, {self, LatestRequestQueue, loadPyodide: async () => runtime,
-    fetch: async () => ({ok: true, text: async () => "bridge", arrayBuffer: async () => new ArrayBuffer(1)}),
-    Uint8Array, JSON, Promise});
-  self.onmessage({data: request(1, "near_search")});
-  await finished.promise;
-  assert.deepEqual(batches, ["fixed", "fixed", "fixed", "fixed", "fixed"]);
-  assert.equal(destroyed, 1);
-  assert.equal(globals.has("web_search"), false);
-  assert.deepEqual(messages.find(message => message.id === 1).result, [{label: "cell"}]);
 });

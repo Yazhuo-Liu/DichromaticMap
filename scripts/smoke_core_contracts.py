@@ -8,6 +8,19 @@ def run_core_contracts(bridge=None):
     import numpy as np
     from dichromatic_map import cells, crystal, matching, strain
 
+    from dichromatic_map.guides import crystal_guides
+
+    # In the [110] frame e_x = [-1 1 0]/sqrt(2), e_y = [0 0 1].
+    # The two {111} traces have slopes ±sqrt(2). A simple xy shear
+    # takes the initially vertical (1 -1 0) trace to [0.2, 1].
+    guides = crystal_guides(crystal.bicrystal(), 0, [np.eye(2), [[1, .2], [0, 1]]])
+    slopes = sorted(y/x for g in guides if g["grain"] == 0 and g["family"] == "111"
+                    for x, y in [g["vector"]])
+    assert np.allclose(slopes, [-np.sqrt(2), np.sqrt(2)], rtol=0, atol=1e-12)
+    sheared = next(g for g in guides if g["grain"] == 1 and g["family"] == "110")
+    x, y = sheared["vector"]
+    assert abs(x - .2*y) < 1e-12
+
     def grain(points):
         return crystal.ProjectedGrain(
             points, np.zeros(len(points), dtype=np.int16),
@@ -46,16 +59,6 @@ def run_core_contracts(bridge=None):
     ordered = np.lexsort((generated.positions[:, 0], generated.positions[:, 1]))
     assert np.array_equal(generated.positions[ordered], expected), "crop escaped its local view"
 
-    options = []
-    for amount in (.0100000003, .01):
-        deformation = np.eye(2) * (1 + amount)
-        options.append(cells.StrainedCell(np.eye(2, dtype=np.int64),
-            np.eye(2, dtype=np.int64), deformation, deformation.copy(),
-            deformation @ crystal.get_geometry("SC", "100").planar_basis,
-            amount, "SC", "100"))
-    chosen = strain.pareto_cells(options)
-    assert len(chosen) == 1 and chosen[0].max_strain == .01, "deduplication kept the worse fit"
-
     vertices = np.stack([polygon * side + 60_000_000 for side in (49, 51)])
     fitted = strain.strain_selected_cell(vertices, 0, 2, "SC", "100", max_rotation_deg=0)
     assert fitted.residual <= 1e-8, "translation broke a feasible bounded fit"
@@ -67,9 +70,9 @@ def run_core_contracts(bridge=None):
             deformation=deformation, translation=fitted.translations[index])
         for point in fitted.vertices[index]:
             assert np.min(np.hypot(*(regenerated.positions - point).T)) <= 1e-8, "fitted atoms did not regenerate"
-    result = {"determinant": str(count), "membershipRejectsNonfinite": True,
+    result = {"guideLabels": [g["direction"] for g in guides], "determinant": str(count), "membershipRejectsNonfinite": True,
             "float32Coincidences": len(sites[0]), "tinyNearPairs": len(pairs.first),
-            "cropPoints": len(generated.positions), "paretoStrain": chosen[0].max_strain,
+            "cropPoints": len(generated.positions),
             "translatedFitAtoms": list(fitted.cell.atoms)}
     if bridge is not None:
         matrix = np.diag(np.array([3_100_000_000, 1], dtype=np.int64))

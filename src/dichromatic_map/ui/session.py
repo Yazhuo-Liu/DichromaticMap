@@ -1,6 +1,7 @@
 """Session file dialogs and restoration of the viewer's physical state."""
 
 from contextlib import ExitStack
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -65,8 +66,6 @@ class SessionController:
             "manual_visible": controls.manual_visible_check.isChecked(),
             "show_common_cell": controls.cell_check.isChecked(),
             "local_distance": controls.local_distance_spin.value(),
-            "strain_percent": controls.strain_spin.value(),
-            "search_index": controls.search_index_spin.value(),
             "manual_strain_percent": controls.manual_strain_limit.value(),
             "manual_rotation_deg": controls.manual_rotation_limit.value(),
         }
@@ -128,7 +127,7 @@ class SessionController:
             state.pending_angle, controls.angle_spin.value(), controls.rotation_spin.value(),
             tuple(frozenset(layers) for layers in state.visible_grain_layers),
             tuple(state.grain_colors), tuple(state.layer_symbols), tuple(state.layer_size_scales),
-            state.axial_repeat, state.show_reference_axes, state.near_enabled, state.near_method,
+            state.axial_repeat, state.show_reference_axes, state.near_enabled, deepcopy(state.guides),
             self.owner._region_states(),
             # Manual moves are user inputs. The committed angle in the full
             # geometry signature may still catch up with an already queued
@@ -145,7 +144,7 @@ class SessionController:
         corners = corners @ rotation_matrix_2d(state.display_rotation_deg)
         low, high = corners.min(axis=0), corners.max(axis=0)
         width, height = BUFFER_FACTOR * (high - low)
-        if state.near_enabled and state.near_method == "local" and state.manual_strain_fit is None:
+        if state.near_enabled and state.near_cell is None:
             width = max(width, high[0] - low[0] + 4.4 * snapshot.settings["local_distance"])
             height = max(height, high[1] - low[1] + 4.4 * snapshot.settings["local_distance"])
         # Exercise the same allocation limits before replacing the current
@@ -173,13 +172,11 @@ class SessionController:
         controls, plot, compute = owner.controls, owner.plot, owner.compute
         for timer in (owner.angle_preview_timer, owner.coincidence_timer,
                       owner.view_refresh_timer, owner.near_debounce_timer,
-                      owner.near_poll_timer, owner.manual_count_timer):
+                      owner.manual_count_timer):
             timer.stop()
         owner.display_rotation_timer.stop()
         owner._pending_display_rotation = None
         owner._cancel_parallel_work()
-        if compute.near_search is not None:
-            compute.near_search.cancel()
         if compute.manual_count_future is not None:
             compute.manual_count_future.cancel()
         # A running count may not be cancellable. Drop its publication handle,
@@ -191,8 +188,6 @@ class SessionController:
         state.manual_count_key = None
         state.manual_counts = None
         owner.state = state
-        if owner._has_displacements() or owner._custom_position_base():
-            state.near_method = "local"
         owner._clear_translation_selection()
         owner._translation_undo = [[], []]
         widgets = [
@@ -201,9 +196,9 @@ class SessionController:
             controls.lattice_ratio_spin,
             controls.rotation_spin, controls.rotation_slider, controls.reference_axes_check,
             controls.axial_spin, controls.cell_check, controls.manual_visible_check,
-            controls.local_distance_spin, controls.strain_spin, controls.search_index_spin,
+            controls.local_distance_spin,
             controls.manual_strain_limit, controls.manual_rotation_limit,
-            controls.near_button, controls.near_method_combo, controls.near_combo,
+            controls.near_button,
             *controls.region_checks, plot.view_box,
         ]
         with ExitStack() as blockers:
@@ -226,19 +221,12 @@ class SessionController:
                 check.setChecked(checked)
             for widget, key in (
                 (controls.local_distance_spin, "local_distance"),
-                (controls.strain_spin, "strain_percent"),
-                (controls.search_index_spin, "search_index"),
                 (controls.manual_strain_limit, "manual_strain_percent"),
                 (controls.manual_rotation_limit, "manual_rotation_deg"),
             ):
                 widget.setValue(settings[key])
             controls.near_button.setChecked(state.near_enabled)
             controls.near_button.setText("Disable Near-CSL" if state.near_enabled else "Enable Near-CSL")
-            controls.near_method_combo.setCurrentIndex(controls.near_method_combo.findData(state.near_method))
-            controls.near_combo.clear()
-            controls.near_combo.addItems([cell.label() for cell in state.near_solutions])
-            if state.near_solutions:
-                controls.near_combo.setCurrentIndex(0)
             plot._create_layer_items()
             owner._sync_angle_controls()
             owner._update_geometry_labels()
@@ -282,13 +270,15 @@ class SessionController:
             controls.manual_strain_note.setText("Saved bulk strain restored. Use Restore original local structure to undo it.")
             controls.near_info.setPlainText(details)
         elif state.near_cell is not None:
-            controls.near_info.setPlainText(tensor_readout(state.near_cell, state.angle_deg))
+            controls.near_info.setPlainText(
+                "Saved bulk strain restored. Restore unstrained lattices to enable local matching.\n"
+                + tensor_readout(state.near_cell, state.angle_deg)
+            )
         elif owner.local_active:
             controls.near_info.setPlainText("Local matching enabled; rebuilding near pairs…")
         else:
             controls.near_info.setPlainText(
-                "No strain cell applied. Change search settings to run a new search."
-                if state.near_enabled else "Off. Original unstrained lattices displayed."
+                "Off. Local matching disabled."
             )
         count = len(state.manual_vertices)
         controls.manual_info.setPlainText(

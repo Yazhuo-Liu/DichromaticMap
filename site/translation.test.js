@@ -88,7 +88,7 @@ test("undo/reset preserve the other grain and the existing uniform F/t base", ()
   assert.deepEqual(plain(app.state.grainDisplacements), [[], []]);
   assert.deepEqual(plain([app.state.deformations, app.state.translations]), base);
   assert.equal(api.uniformStrainBlocked(), true, "a retained custom base cannot masquerade as unstrained geometry");
-  app.state.nearEnabled = true; app.state.nearMethod = "local";
+  app.state.nearEnabled = true;
   h.node("near-toggle").handlers.click();
   assert.deepEqual(plain([app.state.deformations, app.state.translations]), base);
   app.changeAngle(22);
@@ -103,13 +103,9 @@ test("manual operations block uniform-strain workflows without resetting physica
   await app.completeManual();
   app.state.manual.push(app.state.manual[0]);
   await app.toggleSelectedStrain();
-  app.state.nearEnabled = true; app.state.nearMethod = "local";
-  h.node("near-method").value = "strain"; h.node("near-method").handlers.change();
-  assert.equal(app.state.nearMethod, "local");
-  app.searchNear(); h.flush(150);
+  app.state.nearEnabled = true;
   assert.equal(h.last("complete"), undefined);
   assert.equal(h.last("fit_selected"), undefined);
-  assert.equal(h.last("near_search"), undefined);
   assert.deepEqual(plain(app.state.grainDisplacements), before);
   assert.deepEqual(plain(app.sessionState().grain_displacements), before);
 });

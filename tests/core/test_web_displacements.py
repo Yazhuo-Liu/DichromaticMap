@@ -8,6 +8,7 @@ from zipfile import ZipFile
 import numpy as np
 import pytest
 
+from dichromatic_map.session import SCHEMA_VERSION
 from .test_session import SETTINGS, VIEW
 from .test_web_state_contract import bridge
 
@@ -46,7 +47,7 @@ def test_browser_counts_use_moved_positions_for_geometric_membership(bridge):
     assert counted["half_open"][0] == [2]
 
 
-@pytest.mark.parametrize("action", ["near_search", "complete", "fit_selected"])
+@pytest.mark.parametrize("action", ["complete", "fit_selected"])
 def test_uniform_strain_analyses_reject_manual_moves_and_retained_custom_base(bridge, action):
     for parameters in ({"grain_displacements":[[incoming_operation()], []]}, {"custom_base":True}):
         with pytest.raises(ValueError, match="Reset grain moves"):
@@ -69,7 +70,7 @@ def test_browser_session_roundtrip_retains_both_grain_histories(bridge):
     encoded = bridge._save_session(json.loads(json.dumps({"state":raw, "settings":SETTINGS, "view_range":VIEW})))
     with ZipFile(BytesIO(base64.b64decode(encoded))) as archive:
         payload = json.loads(archive.read("session.json"))
-        assert payload["schema_version"] == 6
+        assert payload["schema_version"] == SCHEMA_VERSION
         assert payload["state"]["grain_displacements"] == operations
     loaded = bridge._load_session({"bytes":encoded})
     assert loaded["state"]["grain_displacements"] == operations

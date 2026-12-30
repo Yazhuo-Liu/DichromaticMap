@@ -21,20 +21,21 @@ from .appearance import validate_appearance, validate_layer_size_scales
 from .cells import StrainedCell, bases, determinant, validate_cell_vertices
 from .crystal import bicrystal, rotation_matrix_2d
 from .displacements import apply_displacements, normalize_displacements
+from .guides import GUIDE_FAMILIES
 from .state import CellVertex, PatternParameters, PatternState, SelectedAtom
 from .strain import SelectedCellStrain
 
 FORMAT = "dichromatic-map-session"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 MAX_JSON_BYTES = 1_000_000
 MAX_MEMBER_BYTES = 8_000_000
 MAX_ARCHIVE_BYTES = 32_000_000
 _MEMBERS = {"session.json", "counts.csv", "vectors.csv", "strain.csv", "README.txt"}
 _SETTINGS = {
     "region_states", "manual_visible", "show_common_cell", "local_distance",
-    "strain_percent", "search_index", "manual_strain_percent", "manual_rotation_deg",
+    "manual_strain_percent", "manual_rotation_deg",
 }
-_STATE_FIELDS = {
+_STATE_FIELDS_V6 = {
     "parameters", "interaction_mode", "display_rotation_deg", "show_reference_axes", "selected_layer",
     "visible_grain_layers", "selected_points", "selected_atoms", "manual_vertices",
     "manual_local_cutoff", "axial_repeat", "near_enabled", "near_method", "near_cell",
@@ -46,7 +47,8 @@ _STATE_FIELDS = {
 # per-grain cell metadata and each manual vertex's grain-2 layer.
 _PARAMETER_FIELDS = set(PatternParameters.__dataclass_fields__)
 _PARAMETER_FIELDS_V5 = _PARAMETER_FIELDS - {"lattice2", "axis2", "lattice_ratio"}
-_STATE_FIELDS_V4 = _STATE_FIELDS - {"grain_displacements"}
+_STATE_FIELDS = _STATE_FIELDS_V6 - {"near_method"}
+_STATE_FIELDS_V4 = _STATE_FIELDS_V6 - {"grain_displacements"}
 _STATE_FIELDS_V2 = _STATE_FIELDS_V4 - {"layer_size_scales"}
 _STATE_FIELDS_V1 = _STATE_FIELDS_V2 - {"grain_colors", "layer_symbols"}
 
@@ -282,8 +284,27 @@ def _read_fit(value, state, version=SCHEMA_VERSION):
     return SelectedCellStrain(cell, translations, vertices, origin, residual, rotations, stretches)
 
 
-def _read_settings(value):
-    _fields(value, _SETTINGS, "settings")
+def _read_guides(value):
+    _fields(value, {"enabled", "families", "label", "anchor"}, "crystal guides")
+    families = _list(value["families"], 2, "grain guide families")
+    if len(families) != 2 or value["label"] not in ("plane", "direction"):
+        raise ValueError("Invalid guide grains or label mode")
+    for group in families:
+        _list(group, len(GUIDE_FAMILIES), "guide families")
+        if any(item not in GUIDE_FAMILIES for item in group) or len(set(group)) != len(group):
+            raise ValueError("Invalid guide family")
+    return dict(enabled=_boolean(value["enabled"], "guide visibility"),
+                families=[group.copy() for group in families], label=value["label"],
+                anchor=_array(value["anchor"], (2,), "guide anchor").tolist())
+
+
+def _read_settings(value, version):
+    if version < 7:
+        _fields(value, _SETTINGS | {"strain_percent", "search_index"}, "settings")
+        _number(value["strain_percent"], "strain limit", 0.01, 10)
+        _integer(value["search_index"], "search index", 2, 40)
+    else:
+        _fields(value, _SETTINGS, "settings")
     regions = _list(value["region_states"], 4, "region states")
     if len(regions) != 4:
         raise ValueError("Four region visibility values are required")
@@ -292,8 +313,6 @@ def _read_settings(value):
         "manual_visible": _boolean(value["manual_visible"], "manual visibility"),
         "show_common_cell": _boolean(value["show_common_cell"], "common-cell visibility"),
         "local_distance": _number(value["local_distance"], "local distance", 0.0001, 0.5),
-        "strain_percent": _number(value["strain_percent"], "strain limit", 0.01, 10),
-        "search_index": _integer(value["search_index"], "search index", 2, 40),
         "manual_strain_percent": _number(value["manual_strain_percent"], "manual strain limit", 0.01, 10),
         "manual_rotation_deg": _number(value["manual_rotation_deg"], "manual rotation limit", 0, 5),
     }
@@ -302,10 +321,13 @@ def _read_settings(value):
 def _snapshot_from_payload(payload):
     _fields(payload, ("format", "schema_version", "state", "settings", "view_range"), "session")
     version = payload["schema_version"]
-    if payload["format"] != FORMAT or type(version) is not int or version not in (1, 2, 3, 4, 5, SCHEMA_VERSION):
+    if payload["format"] != FORMAT or type(version) is not int or not 1 <= version <= SCHEMA_VERSION:
         raise ValueError("Unsupported DichromaticMap session format or schema version")
     state_fields = {1: _STATE_FIELDS_V1, 2: _STATE_FIELDS_V2, 3: _STATE_FIELDS_V4,
-                    4: _STATE_FIELDS_V4, 5: _STATE_FIELDS, 6: _STATE_FIELDS}[version]
+                    4: _STATE_FIELDS_V4, 5: _STATE_FIELDS_V6, 6: _STATE_FIELDS_V6,
+                    7: _STATE_FIELDS}[version]
+    if version >= 7 and isinstance(payload["state"], dict) and "guides" in payload["state"]:
+        state_fields = state_fields | {"guides"}
     raw = _fields(payload["state"], state_fields, "state")
     parameter_fields = _PARAMETER_FIELDS if version >= 6 else _PARAMETER_FIELDS_V5
     parameters = dict(_fields(raw["parameters"], parameter_fields, "parameters"))
@@ -340,6 +362,8 @@ def _snapshot_from_payload(payload):
         raise ValueError("Unknown interaction mode")
     state.interaction_mode = raw["interaction_mode"]
     state.display_rotation_deg = _number(raw["display_rotation_deg"], "display rotation", -180, 180)
+    if "guides" in raw:
+        state.guides = _read_guides(raw["guides"])
     state.show_reference_axes = _boolean(raw["show_reference_axes"], "reference axes")
     state.selected_layer = _integer(raw["selected_layer"], "selected layer", -1, state.layer_count - 1)
     groups = _list(raw["visible_grain_layers"], 2, "grain layers")
@@ -380,20 +404,23 @@ def _snapshot_from_payload(payload):
     state.manual_local_cutoff = _optional_cutoff(raw["manual_local_cutoff"])
     state.axial_repeat = _integer(raw["axial_repeat"], "axial repeat", -4, 4)
     state.near_enabled = _boolean(raw["near_enabled"], "near-CSL enabled")
-    if raw["near_method"] not in ("local", "strain"):
-        raise ValueError("Unknown near-CSL method")
-    state.near_method = raw["near_method"]
+    if version < 7:
+        if raw["near_method"] not in ("local", "strain"):
+            raise ValueError("Invalid Near-CSL method")
+        # A saved automatic cell is a frozen affine state. Keep its actual
+        # geometry without silently enabling a different analysis on load.
+        if raw["near_method"] == "strain":
+            state.near_enabled = False
     state.near_cell = _read_cell(raw["near_cell"], state, version)
     if state.near_cell is not None:
         _same(state.deformations, [state.near_cell.f1, state.near_cell.f2], "cell deformations")
-        state.near_solutions = [state.near_cell]
     state.manual_unstrained_vertices = (None if raw["manual_unstrained_vertices"] is None else
         _read_vertices(raw["manual_unstrained_vertices"], state, "original manual vertices", version))
     state.manual_unstrained_cutoff = _optional_cutoff(raw["manual_unstrained_cutoff"])
     state.manual_strain_fit = _read_fit(raw["manual_strain_fit"], state, version)
     if any(state.grain_displacements) and (state.near_cell is not None or state.manual_strain_fit is not None):
         raise ValueError("Manual translations require clearing the applied common-cell result")
-    settings = _read_settings(payload["settings"])
+    settings = _read_settings(payload["settings"], version)
     view_range = tuple(_array(payload["view_range"], (4,), "view range"))
     if view_range[1] - view_range[0] < 1e-8 or view_range[3] - view_range[2] < 1e-8:
         raise ValueError("View range must have positive width and height")
@@ -416,10 +443,11 @@ def _state_payload(state):
     )
     return {
         "parameters": asdict(parameters),
-        "interaction_mode": "idle" if state.interaction_mode == "translate" else state.interaction_mode,
+        "interaction_mode": "idle" if state.interaction_mode in ("translate", "guide") else state.interaction_mode,
         "grain_colors": colors, "layer_symbols": symbols,
         "layer_size_scales": size_scales,
         "display_rotation_deg": float(state.display_rotation_deg),
+        "guides": _read_guides(state.guides),
         "show_reference_axes": bool(state.show_reference_axes), "selected_layer": int(state.selected_layer),
         "visible_grain_layers": [sorted(map(int, layers)) for layers in state.visible_grain_layers],
         "selected_points": [point.tolist() for point in state.selected_points],
@@ -428,7 +456,7 @@ def _state_payload(state):
                            for atom in state.selected_atoms],
         "manual_vertices": _vertex_payload(state.manual_vertices),
         "manual_local_cutoff": state.manual_local_cutoff, "axial_repeat": int(state.axial_repeat),
-        "near_enabled": bool(state.near_enabled), "near_method": state.near_method,
+        "near_enabled": bool(state.near_enabled),
         "near_cell": _cell_payload(state.near_cell),
         "deformations": np.asarray(state.deformations).tolist(), "translations": state.translations.tolist(),
         "grain_displacements": _read_displacements(state.grain_displacements),

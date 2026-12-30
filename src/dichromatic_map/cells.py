@@ -272,7 +272,7 @@ def checked_integer_array(values):
     if (isinstance(values, np.ndarray) and values.dtype.kind == "i"
             and values.dtype.itemsize <= 8):
         # The dtype already proves integral values within int64. This is the
-        # ordinary search/reduction path; do not allocate an object array.
+        # ordinary cell reduction path; do not allocate an object array.
         return values.astype(np.int64, copy=True)
     array = np.asarray(values, dtype=object)
     integers = [_exact_integer(value) for value in array.flat]

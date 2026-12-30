@@ -500,6 +500,26 @@ margin:0 0 8px}
 flex:1;
 font-size:10px;
 padding:7px 2px}
+#guide-panel .stacked:first-child{
+justify-content:flex-start}
+.guide-families{
+width:100%;
+border-collapse:collapse;
+margin:5px 0}
+.guide-families th,.guide-families td{
+text-align:center;
+height:26px}
+.guide-families th:first-child{
+text-align:left}
+.guide-families tbody th{
+font-weight:500}
+.guide-families thead{
+color:#4c617b;
+background:#f5f8fc}
+.guide-families input{
+height:16px;
+width:16px;
+vertical-align:middle}
 .layer-grid,.region-grid{
 display:grid;
 grid-template-columns:1fr 1fr;

@@ -4,7 +4,7 @@ import unittest
 import numpy as np
 from dichromatic_map import cells as cell_ops, crystal, matching, strain as strain_ops
 from itertools import product
-from .helpers import rotation, solve
+from .helpers import rotation, fit_integer_cell
 
 MODELS = tuple(product(("FCC", "BCC", "SC"), ("110", "100")))
 GENERAL_MODELS = tuple(product(("FCC", "BCC", "SC"),
@@ -141,31 +141,22 @@ class CrystalPhysicsTests(unittest.TestCase):
                                 self.assertTrue(np.all(sites % 2 == sites[:1] % 2))
                             else:
                                 self.assertTrue(np.all(sites % 2 == 0))
-            if axis not in ("111", "112", "1 -1 3"):
-                continue
-            # Keep known nondegenerate near-CSL cases independent of menu
-            # ordering: the lowest-Sigma preset can now be the 180° endpoint.
-            angle = {
-                "111": 21.4,
-                "112": crystal.csl_angle_deg(4, 1, "112") + 0.4,
-                "1 -1 3": crystal.csl_angle_deg(5, 1, "1 -1 3") + 0.4,
-            }[axis]
-            cells = solve(lattice, axis, angle)
-            self.assertTrue(cells, (lattice, axis))
-            b1, b2 = cell_ops.bases(angle, **options)
-            for cell in cells:
-                np.testing.assert_allclose(
-                    cell.f1 @ b1 @ cell.m1, cell.f2 @ b2 @ cell.m2, atol=1e-9
-                )
-                for f, e in zip(
-                    (cell.f1, cell.f2), strain_ops.strain_tensors(cell, angle)
-                ):
-                    np.testing.assert_allclose(f, f.T, atol=1e-12)
-                    self.assertGreater(np.linalg.eigvalsh(f).min(), 0)
-                    self.assertLessEqual(
-                        np.max(np.abs(np.linalg.eigvalsh(f) - 1)), 0.02 + 1e-10
+                    # Select unequal multiples of a common translation cell.
+                    # Their fit is nontrivial even for a commensurate angle.
+                    angle = preset.angle_deg
+                    cell = fit_integer_cell(angle, 50 * cell.m1, 51 * cell.m2, **options)
+                    np.testing.assert_allclose(
+                        cell.f1 @ b1 @ cell.m1, cell.f2 @ b2 @ cell.m2, atol=1e-9
                     )
-                    np.testing.assert_allclose(e @ geometry.frame[:, 2], 0, atol=1e-12)
+                    for f, e in zip(
+                        (cell.f1, cell.f2), strain_ops.strain_tensors(cell, angle)
+                    ):
+                        np.testing.assert_allclose(f, f.T, atol=1e-12)
+                        self.assertGreater(np.linalg.eigvalsh(f).min(), 0)
+                        self.assertLessEqual(
+                            np.max(np.abs(np.linalg.eigvalsh(f) - 1)), 0.02 + 1e-10
+                        )
+                        np.testing.assert_allclose(e @ geometry.frame[:, 2], 0, atol=1e-12)
 
     def test_coincidences_never_mix_computed_axial_phases(self):
         from dichromatic_map.matching import same_layer_coincidence_sites

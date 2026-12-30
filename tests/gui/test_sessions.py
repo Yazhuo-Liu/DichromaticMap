@@ -1,5 +1,6 @@
 """Session round trips through the viewer, including active analysis state."""
 
+from dataclasses import replace
 from threading import Event
 from zipfile import ZipFile
 
@@ -96,17 +97,14 @@ def test_session_restores_cell_vector_boundary_and_display_filters(gui, tmp_path
     assert state.grain_signature == window._geometry_signature()
 
 
-def test_session_preserves_custom_axis_exact_angle_and_search_settings(gui, tmp_path):
+def test_session_preserves_custom_axis_exact_angle_and_matching_limits(gui, tmp_path):
     source = gui.window(lattice="SC", axis="1 -1 3", angle_deg=137.12345678,
                         lattice_constant=4.21, width=10, height=8, marker_size=25,
                         view_scale=1.5)
     controls = source.controls
     controls.local_distance_spin.setValue(0.075)
-    controls.strain_spin.setValue(0.8)
-    controls.search_index_spin.setValue(7)
     controls.manual_strain_limit.setValue(1.25)
     controls.manual_rotation_limit.setValue(1.5)
-    controls.near_method_combo.setCurrentIndex(controls.near_method_combo.findData("strain"))
     gui.settle(source)
     output = tmp_path / "custom.dmap"
     source.save_session(output)
@@ -117,10 +115,8 @@ def test_session_preserves_custom_axis_exact_angle_and_search_settings(gui, tmp_
     np.testing.assert_array_equal(restored.state.geometry.axis_indices, [1, -1, 3])
     assert restored.state.angle_deg == source.state.angle_deg
     assert restored.controls.axis_combo.currentData() is None
-    assert restored.state.near_method == "strain"
     assert not restored.state.near_enabled
-    assert restored.controls.near_method_combo.currentData() == "strain"
-    for name in ("local_distance_spin", "strain_spin", "search_index_spin",
+    for name in ("local_distance_spin",
                  "manual_strain_limit", "manual_rotation_limit"):
         assert getattr(restored.controls, name).value() == getattr(controls, name).value()
     # Different dock widths may expand one axis to retain equal aspect ratio.
@@ -153,7 +149,6 @@ def test_session_restores_selected_cell_strain_and_original_local_structure(gui,
     state, controls = restored.state, restored.controls
     assert state.manual_strain_fit is not None
     assert state.near_enabled
-    assert state.near_method == "local"
     assert controls.near_button.isChecked()
     assert controls.manual_strain_button.text() == "Restore original local structure"
     assert not controls.manual_pick_button.isEnabled()
@@ -341,36 +336,33 @@ def test_partial_manual_cell_can_be_completed_after_import(gui, tmp_path):
     np.testing.assert_array_equal(restored.state.manual_counts.half_open, [[5, 0], [5, 0]])
 
 
-def test_session_restores_applied_automatic_strain_candidate(gui, tmp_path):
-    source = gui.window(lattice="FCC", axis="110", angle_deg=39.5)
-    source.controls.near_section.toggle.setChecked(True)
-    source.controls.near_method_combo.setCurrentIndex(
-        source.controls.near_method_combo.findData("strain")
-    )
-    source.controls.near_button.click()
-    gui.settle(source)
-    assert len(source.state.near_solutions) > 1
-    source.controls.near_combo.setCurrentIndex(1)
-    gui.settle(source)
-    expected_cell = source.state.near_cell
-    assert expected_cell is not None
-    output = tmp_path / "automatic-strain.dmap"
+def test_imported_strain_cell_has_explicit_restore_action(gui, tmp_path):
+    source = gui.window(lattice="FCC", axis="110")
+    # Uniformly stretch both grains of the same exact CSL by 1%, simulating
+    # a preserved cell that has no manual selection or fitted vertex data.
+    cell = source.common_cell
+    stretch = np.eye(2) * 1.01
+    expected_cell = replace(cell, f1=stretch, f2=stretch, cell=stretch @ cell.cell, max_strain=0.01)
+    source.state.near_cell = expected_cell
+    source.state.deformations = (stretch, stretch)
+    output = tmp_path / "imported-strain.dmap"
     source.save_session(output)
     restored = gui.window(lattice="SC", axis="100")
     restored.load_session(output)
     gui.settle(restored)
-    assert restored.state.near_enabled
-    assert restored.state.near_method == "strain"
+    assert not restored.state.near_enabled
     assert restored.state.manual_strain_fit is None
     assert restored.state.near_cell is restored.common_cell
     np.testing.assert_allclose(restored.state.deformations, [expected_cell.f1, expected_cell.f2], atol=1e-12)
     np.testing.assert_allclose(restored.common_cell.cell, expected_cell.cell, atol=1e-12)
     assert restored.common_cell.atoms == expected_cell.atoms
-    assert restored.controls.near_combo.currentIndex() == 0
-    assert restored.controls.near_combo.count() == 1
+    assert not restored.controls.near_button.isEnabled()
+    assert not restored.controls.restore_imported_button.isHidden()
     assert "Green-Lagrange" in restored.controls.near_info.toPlainText()
-    restored.controls.near_button.click()
+    restored.controls.restore_imported_button.click()
     gui.settle(restored)
+    assert restored.controls.near_button.isEnabled()
+    assert restored.controls.restore_imported_button.isHidden()
     assert not restored.state.near_enabled
     assert restored.state.near_cell is None
     np.testing.assert_array_equal(restored.state.deformations, [np.eye(2), np.eye(2)])
