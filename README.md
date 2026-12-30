@@ -164,6 +164,13 @@ same-layer exact coincidences.
    The side switches appear after the second pick; left/right are relative to
    B1 → B2. Use `1` or `2` for the two complementary grain-side arrangements,
    and `F` to show all sides again. Layer visibility settings still apply.
+   **GB planes** also accepts a signed plane in either grain, an inclination
+   from analysis x, or two cubic families. Preview the ranked pairs and choose
+   a trace or bisector. Both viewers index each side without rotating the grains.
+   For a fixed line, open **GB periodicity** and click **Analyze** to compare
+   same-layer translations. Select a return to inspect its residuals and the
+   original crystal directions. Click a marked minimum on **E(L)** to select
+   it. Export the accepted list and the full distance curves separately to CSV.
 7. **Select and count a cell.** Expand **MANUAL COMMON CELL**, click
    **Pick 4 CSL vertices** (`M`), and select four gold sites of one layer in
    clockwise or counterclockwise order around a convex cell. Use **Undo

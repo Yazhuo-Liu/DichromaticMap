@@ -405,6 +405,9 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     def _refresh_appearance(self):
         self.controls._refresh_appearance_controls()
         self.plot.refresh_appearance()
+        self.controls.gb_periodicity._update_vectors()
+        if self.controls.gb_periodicity.curve is not None:
+            self.controls.gb_periodicity.curve.set_colors()
         if self.state.manual_counts is not None:
             self._show_manual_counts()
 
@@ -731,6 +734,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         center, width, height = self.plot._view_geometry()
         model_center = self.plot._from_view(center)
         self.state.display_rotation_deg = angle
+        self.controls.gb_periodicity._update_vectors()
         with (
             QtCore.QSignalBlocker(self.controls.rotation_spin),
             QtCore.QSignalBlocker(self.controls.rotation_slider),
@@ -1474,6 +1478,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         )
 
     def _update_geometry_labels(self):
+        self._sync_boundary_analysis()
         self.controls._sync_guide_controls()
         self.plot._update_reference_axes()
         crystal = self.state.crystal
@@ -1737,6 +1742,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.controls.local_distance_spin.setEnabled(self.local_active)
 
     def _sync_near_controls(self):
+        self._sync_boundary_analysis()
         self._sync_near_buttons()
         self.plot._rebuild_legend()
         self._sync_manual_strain_controls()
@@ -2454,6 +2460,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         if abs(self.state.pending_angle - self.state.angle_deg) <= 1.0e-12:
             return
         self.state.angle_deg = self.state.pending_angle
+        self._sync_boundary_analysis()
         self._start_parallel_regeneration(compute_coincidences=False)
 
     def _finish_angle_update(self) -> None:
@@ -2518,7 +2525,12 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.controls.preset_combo.setCurrentIndex(combo_index)
         del slider_blocker, spin_blocker, combo_blocker
 
+    def _sync_boundary_analysis(self):
+        self.controls.gb_planes.sync()
+        self.controls.gb_periodicity.sync()
+
     def _sync_context_controls(self) -> None:
+        self._sync_boundary_analysis()
         self.controls._sync_alignment_targets()
         if hasattr(self.controls, "gb_region_widget"):
             self.controls.gb_region_widget.setVisible(
@@ -2555,6 +2567,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self._update_status()
 
     def _start_new_boundary(self, *_args) -> None:
+        self.controls.gb_planes.mode.setCurrentIndex(0)
         self.state.selected_points.clear()
         self.plot._set_scatter(self.plot.boundary_endpoint_item, np.empty((0, 2)))
         self.plot.boundary_item.setData([], [])

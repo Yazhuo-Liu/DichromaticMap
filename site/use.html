@@ -24,6 +24,7 @@
   <script defer src="./render_data.js"></script>
   <script defer src="./spatial_index.js"></script>
   <script defer src="./gpu_renderer.js"></script>
+  <script defer src="./period_plot.js"></script>
   <script defer src="./use.js"></script>
   <script defer src="./tutorial.js"></script>
   <script type="application/ld+json">
@@ -74,7 +75,89 @@
           <div id="layers-tab" class="tab-page hidden"><p class="hint" id="layer-info"></p><div class="button-row"><button id="all-layers" type="button">All layers</button><button id="no-layers" type="button">No layers</button></div><div id="layer-checks" class="layer-grid"></div><div class="button-row check-row" id="common-cell-controls"><label><input id="show-cell" type="checkbox"> Automatic common cell</label><button id="fit-cell" type="button">Fit cell</button></div></div>
         </div>
 
-        <details class="section" open><summary>GB / VECTOR</summary><div class="section-body"><div class="button-row"><button id="pick-gb" type="button">Pick GB&nbsp; R</button><button id="pick-vector" type="button">Measure vector&nbsp; V</button></div><div id="gb-options" class="hidden"><label class="stacked">GB side visibility</label><div class="region-grid"><label><input type="checkbox" data-region="0" checked> G1 left</label><label><input type="checkbox" data-region="1" checked> G1 right</label><label><input type="checkbox" data-region="2" checked> G2 left</label><label><input type="checkbox" data-region="3" checked> G2 right</label></div><div class="button-row"><button id="show-all-sides" type="button">Show all sides F</button><button id="sides-one" type="button">Arrangement 1</button><button id="sides-two" type="button">Arrangement 2</button></div></div><label class="stacked">P2 axial periodic image<input id="axial-repeat" type="number" min="-4" max="4" step="1" value="0"></label></div></details>
+        <details class="section" open><summary>GB / VECTOR</summary><div class="section-body">
+          <div class="button-row"><button id="pick-gb" type="button">Pick GB&nbsp; R</button><button id="pick-vector" type="button">Measure vector&nbsp; V</button></div>
+          <details id="gb-planes" class="section">
+            <summary>GB planes</summary>
+            <div class="section-body">
+              <label class="stacked">Mode<select id="gb-mode">
+                <option value="pick">Pick GB</option><option value="plane">From plane</option>
+                <option value="inclination">Inclination</option><option value="families">Two families</option>
+              </select></label>
+              <p class="hint" id="gb-pick-hint">Use Pick GB above to select two distinct visible atoms.</p>
+              <div id="gb-define" class="hidden">
+                <div class="gb-fields hidden" id="gb-from-plane">
+                  <label>Grain<select id="gb-grain"><option value="0">G1</option><option value="1">G2</option></select></label>
+                  <label>Plane (h k l)<input type="text" id="gb-plane" value="0 0 1"></label>
+                </div>
+                <label id="gb-from-inclination" class="stacked hidden">From analysis x (°)<input type="number" min="-180" max="180" step="any" id="gb-inclination" value="0"></label>
+                <div id="gb-from-families" class="hidden">
+                  <div class="gb-fields">
+                    <label>G1 family<input type="text" id="gb-first" value="111"></label>
+                    <label>G2 family<input type="text" id="gb-second" value="331"></label>
+                  </div>
+                  <p class="hint">Signed gap from G1 to G2. The bisector splits the angular mismatch.</p>
+                </div>
+                <p class="hint">Apply at B1 or the origin. B2 marks the chosen direction and need not be an atom.</p>
+                <div class="button-row"><button type="button" id="gb-preview">Preview</button><button type="button" id="gb-apply" disabled>Apply GB</button></div>
+                <p class="hint" id="gb-message" role="status"></p>
+                <label class="stacked hidden" id="gb-choices">Solutions<select id="gb-solution"></select></label>
+                <label class="stacked hidden" id="gb-follows">GB follows<select id="gb-follow">
+                  <option value="middle">Bisector</option><option value="0">G1 plane</option><option value="1">G2 plane</option>
+                </select></label>
+              </div>
+              <label class="stacked">Max |h|, |k|, |l|<input id="gb-max-index" type="number" min="1" max="48" step="1" value="12"></label>
+              <div id="gb-traces" class="hidden">
+                <label class="stacked">G1 trace<select id="gb-trace-0"></select></label>
+                <label class="stacked">G2 trace<select id="gb-trace-1"></select></label>
+                <p class="hint">Signed deviations run from the candidate trace to the GB. Traces pass through B1.</p>
+              </div>
+            </div>
+          </details>
+          <div id="gb-options" class="hidden">
+            <pre id="gb-index" class="readout" aria-live="polite"></pre>
+            <label class="stacked">GB side visibility</label>
+            <div class="region-grid"><label><input type="checkbox" data-region="0" checked> G1 left</label><label><input type="checkbox" data-region="1" checked> G1 right</label><label><input type="checkbox" data-region="2" checked> G2 left</label><label><input type="checkbox" data-region="3" checked> G2 right</label></div>
+            <div class="button-row"><button id="show-all-sides" type="button">Show all sides F</button><button id="sides-one" type="button">Arrangement 1</button><button id="sides-two" type="button">Arrangement 2</button></div>
+          </div>
+          <label class="stacked">P2 axial periodic image<input id="axial-repeat" type="number" min="-4" max="4" step="1" value="0"></label>
+        </div></details>
+
+        <details id="gb-periodicity" class="section"><summary>GB periodicity</summary><div class="section-body">
+          <p class="hint">Find repeat lengths along B1 → B2 that preserve each grain’s axial layers. All distances use G1’s a₀.</p>
+          <div class="gb-fields">
+            <label>Max length<input id="gb-max-length" type="number" min="1" max="1000" step="any" value="150"></label>
+            <label>Tolerance<input id="gb-tolerance" type="number" min="0" max="0.5" step="any" value="0.1"></label>
+          </div>
+          <div class="button-row"><button id="gb-analyze" type="button" disabled>Analyze</button><button id="gb-csv" type="button" disabled>Matches CSV</button></div>
+          <p class="hint" id="gb-period-status" role="status">Define a GB first.</p>
+          <div id="gb-curve-panel" class="hidden">
+            <div class="curve-legend">
+              <label><input type="checkbox" id="gb-show-d1" checked><i id="gb-key-d1"></i>d₁</label>
+              <label><input type="checkbox" id="gb-show-d2" checked><i id="gb-key-d2"></i>d₂</label>
+              <label><input type="checkbox" id="gb-show-e" checked><i id="gb-key-e"></i>E(L)</label>
+              <span><i></i>Tolerance</span>
+            </div>
+            <canvas id="gb-curve" aria-label="GB periodicity. Distances d1, d2 and E versus length in a₀. Select minima using the list below."></canvas>
+            <input type="range" class="hidden" id="gb-pan" min="0" step="any" aria-label="Pan the GB periodicity curve">
+            <div class="button-row">
+              <button id="gb-zoom-in" type="button" aria-label="Zoom in on GB curves">+</button>
+              <button id="gb-zoom-out" type="button" aria-label="Zoom out on GB curves">−</button>
+              <button id="gb-focus" type="button">Focus</button>
+              <button id="gb-reset" type="button">Overview</button>
+              <button id="gb-curve-csv" type="button">Curve CSV</button>
+            </div>
+            <p class="hint" id="gb-curve-tip"></p>
+          </div>
+          <div id="gb-matches" class="hidden">
+            <label class="stacked">Minima within tolerance<select id="gb-match"></select></label>
+            <pre class="readout" id="gb-period-detail"></pre>
+            <div class="button-row"><label><input type="checkbox" id="gb-vectors" checked> Show vectors</label><button type="button" id="gb-fit">Fit view</button></div>
+            <p class="hint">G1 solid · G2 dashed · ideal L t dotted. The normal points left. Δt and Δn use G1 − G2.</p>
+          </div>
+          <p class="hint">E is the larger of the two distances to the nearest layer-preserving translation. A small E alone cannot establish an exact CSL.</p>
+        </div></details>
+
 
         <details class="section"><summary>VIEW / PERFORMANCE</summary><div class="section-body"><div class="subtabs"><button class="active" data-view-tab="view" type="button">VIEW</button><button data-view-tab="performance" type="button">PERFORMANCE</button><button data-view-tab="appearance" type="button">APPEARANCE</button></div><div id="view-tab"><label class="stacked">Field size <span id="field-label">1×</span></label><input id="field-slider" type="range" min="0.1" max="5" step="0.1" value="1"><div class="button-row scale-row"><button data-scale="0.1" type="button">0.1×</button><button data-scale="0.5" type="button">0.5×</button><button data-scale="1" type="button">1×</button><button data-scale="2" type="button">2×</button><button data-scale="3" type="button">3×</button><button data-scale="5" type="button">5×</button></div><button id="center-view" type="button">Center view C</button><label class="stacked"><input id="reference-axes" type="checkbox" checked> Grain reference axes</label></div><div id="performance-tab" class="hidden"><label class="stacked">Lattice constant a₀<input id="lattice-constant" type="number" min="0.001" step="0.01" value="3.52"> Å</label><p class="hint">Numerical work runs in a browser Web Worker so the interface stays responsive. Large fields of view can take longer on a mobile device.</p></div><div id="appearance-tab" class="hidden"><div class="button-row"><label>G1 color<input id="g1-color" type="color" value="#1677d2"></label><label>G2 color<input id="g2-color" type="color" value="#e35d35"></label></div><div id="appearance-layers"></div><button id="reset-appearance" type="button">Reset appearance</button></div></div></details>
 

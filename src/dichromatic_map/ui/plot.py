@@ -126,6 +126,15 @@ class PatternPlot:
         self.vector_item = pg.PlotCurveItem(pen=pg.mkPen(VECTOR_COLOR, width=2.5))
         self.plot_item.addItem(self.boundary_item)
         self.plot_item.addItem(self.vector_item)
+        self.recurrence_items = []
+        for symbol, size in (("d", 24), ("s", 17), ("o", 12)):
+            line = pg.PlotCurveItem()
+            end = pg.ScatterPlotItem(symbol=symbol, size=size, brush=None, pxMode=True)
+            for item in (line, end):
+                item.setZValue(5)
+                item.hide()
+                self.plot_item.addItem(item, ignoreBounds=True)
+            self.recurrence_items.append((line, end))
         self.translation_region_item = pg.PlotCurveItem(
             pen=pg.mkPen("#0d9488", width=2, style=QtCore.Qt.PenStyle.DashLine)
         )
@@ -791,19 +800,46 @@ class PatternPlot:
         else:
             item.setData(x=[], y=[])
 
-    def _draw_boundary(self) -> None:
-        if self.owner.state.selected_points:
-            points = np.asarray(self.owner.state.selected_points)
-            self._set_scatter(self.boundary_endpoint_item, points)
-            for label, point in zip(self.boundary_labels, self._to_view(points)):
-                label.setPos(*point)
-        if len(self.owner.state.selected_points) != 2:
+    def _draw_recurrence(self, points):
+        if points is not None:
+            start, *ends = self._to_view(points)
+        colors = ("#087f73", *self.owner.state.grain_colors)
+        for i, ((line, end), color) in enumerate(zip(self.recurrence_items, colors)):
+            line.setVisible(points is not None)
+            end.setVisible(points is not None)
+            if points is None:
+                continue
+            # Stagger the two grain strokes for exact projected returns.
+            pen = pg.mkPen(color, width=5 if i == 0 else 2)
+            if i:
+                pen.setDashPattern([4, 4])
+                pen.setDashOffset((i - 1) * 4)
+            line.setPen(pen)
+            line.setData([start[0], ends[i][0]], [start[1], ends[i][1]])
+            end.setData(pos=[ends[i]], pen=pg.mkPen(color, width=2))
+
+    def _draw_boundary(self, *, reference=False) -> None:
+        points = self.owner.state.selected_points
+        self._set_scatter(self.boundary_endpoint_item, np.asarray(points))
+        for index, label in enumerate(self.boundary_labels):
+            if index < len(points):
+                if reference:
+                    label.setText(f"B{index+1} · reference")
+                label.setPos(*self._to_view(points[index]))
+                label.show()
+            else:
+                label.hide()
+        ends = []
+        if len(points) == 2:
+            first, second = self._to_view(points)
+            ends = self._line_box_intersections(first, second)
+        if len(ends) < 2:
+            self.boundary_item.setData([], [])
+            for label in self.side_labels:
+                label.hide()
             return
-        first, second = self._to_view(self.owner.state.selected_points)
-        intersections = self._line_box_intersections(first, second)
-        if len(intersections) >= 2:
-            line = np.asarray(intersections[:2])
-            self.boundary_item.setData(line[:, 0], line[:, 1])
+        line = np.asarray(ends)
+        self.boundary_item.setData(line[:, 0], line[:, 1])
         direction = second - first
         normal = np.array([-direction[1], direction[0]])
         length = float(np.linalg.norm(normal))

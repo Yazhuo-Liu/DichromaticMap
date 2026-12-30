@@ -420,6 +420,8 @@ symbols also use the defaults for those settings.
 
 ## Defining a grain-boundary reference
 
+### Pick two points
+
 1. In `GB / VECTOR`, click `Pick GB` (`R`). Click a visible atom for B1, then
    another at a distinct projected position for B2. Either grain is eligible.
 2. The dark reference line appears, and the GB-side controls become visible.
@@ -433,6 +435,75 @@ The line controls display-side clipping; it does not alter atom positions.
 To remove it, press `R` to clear the old line, then `Esc` to leave picking mode.
 Manual-cell counts use both sides unless `Apply GB side visibility to counts`
 is checked in that panel.
+
+### Construct a line from planes or inclination
+
+Open `GB planes` and choose a mode, then click `Preview`. Preview leaves both
+crystals and the active GB unchanged.
+
+- `From plane` takes a signed plane, e.g. `1 -1 1`, containing the selected grain's view axis.
+- `Inclination` takes a counterclockwise angle in degrees from analysis x, independent of display rotation.
+- `Two families` takes one cubic family per grain, e.g. `111` and `331`. Separate
+  multi-digit indices with spaces. All in-zone pairs appear in order of absolute
+  gap after opposite normals are merged. The signed gap runs from G1 to G2
+  modulo 180°. Select a pair and set `GB follows` to the bisector (default),
+  the G1 trace or the G2 trace. Perpendicular traces give two bisectors.
+
+`Apply GB` places the line at B1 or the origin. B2 marks the direction and can
+fall between atoms. FCC [110] at 22° gives four pairs for `{111}` and `{331}`.
+The closest, (1 −1 1) and (3 −3 1), differ by +0.001713674°. Their bisector
+has φ = 65.73646715°. The grain misorientation remains 22°.
+
+### Read the two plane assignments
+
+For each grain the viewer pulls the actual GB normal back to the reference
+crystal, normalizes it and finds primitive indices within the maximum absolute
+index (default 12, range 1–48). `G1 trace` and `G2 trace` overlay the three
+closest candidates and the best alternatives at lower bounds. Signed deviations
+run from each candidate to the actual GB. A nonzero deviation indicates an
+approximation. `Trace repeat` measures the shortest same-layer Bravais
+translation along that candidate in G1 a₀. A common period along the actual
+GB requires a separate test. Sessions retain B1, B2 and the index limit.
+Plane assignments are recomputed on load.
+
+### Same-layer recurrence along a GB
+
+With a line defined, open `GB periodicity`. Set `Max length` (default 150, range
+1–1000) and `Tolerance` (default 0.1, range 0–0.5), then click `Analyze`.
+All lengths use G1 a₀. The scan follows the actual B1→B2 direction even when
+no low-index plane fits. Each translation has zero axial displacement in
+its own grain. Different lattices or axes need no shared axial period.
+
+Let **t** be the unit tangent and **n** the left unit normal. For each distance
+L, find the Bravais translation **v** closest to L**t** in each grain. Call the
+two distances d₁ and d₂. The list shows local minima of E(L) = max(d₁, d₂)
+within tolerance in increasing length, excluding zero translations. An empty
+list applies only to the specified range and tolerance. Zero tolerance allows
+floating-point roundoff. Small residuals alone cannot establish an exact CSL
+or a two-dimensional interface period.
+
+- Each return gives the step count and primitive step in each reference lattice,
+  integer layer coordinates k, and actual vector **v** in analysis coordinates.
+  With s = **v**·**t** and q = **v**·**n**, the differences are Δt = s₁ − s₂ and
+  Δn = q₁ − q₂. The relative misfit f = 2Δt/(s₁ + s₂) appears as a percentage.
+  CSV stores `misfit` as a fraction.
+- `Show vectors` overlays both translations and L**t** from B1. `Fit view` changes
+  the view. `Matches CSV` saves the accepted returns. The analysis preserves
+  uniform deformations and atomic positions. Rigid shifts cancel. Rectangular
+  shifts break translation symmetry and disable the scan.
+
+The plot shows d₁(L), d₂(L) and E(L), with a dashed tolerance line. Click
+a marked minimum or select it in the list to inspect its vectors. `Focus`
+zooms in on that return. `Overview` restores the entire interval. `Curve CSV`
+exports `length,d1,d2,error` over the full scan even when no returns qualify.
+Samples are spaced more closely near breakpoints and curved segments. The
+piecewise distance functions determine the minima independently of zoom.
+
+The 22° bisector above has 14 returns at the default limits. The first
+compares 5 × a₁/2 [−1 1 2] with 2 × a₂/2 [−1 1 6], giving L ≈ 6.14406918,
+E ≈ 0.02034503 and f ≈ −0.66226%. The two candidate traces have same-layer
+steps √6/2 and √38/2. Their irrational ratio √(19/3) would preclude an exact
+finite common translation along those traces even if made strictly parallel.
 
 ### Keyboard shortcuts
 
@@ -842,6 +913,31 @@ print("G1/G2 layer-0 half-open counts:", counts.half_open[:, 0])
 The square is a counting region, not a claim of crystal periodicity. Matching
 uses the supplied projected columns; counting covers the complete polygon
 independently of the generated viewing rectangle.
+
+For the same FCC [110] pair, take the bisector of the closest family
+pair and evaluate same-layer translations and E(L). Substitute
+`choices[0]["vectors"][0]` or `choices[0]["vectors"][1]` for `choices[0]["middle"]`
+to work along the G1 or G2 trace respectively.
+
+```python
+import numpy as np
+from dichromatic_map import bicrystal
+from dichromatic_map.boundary import boundary_options, index_boundary
+from dichromatic_map.recurrence import recurrence, recurrence_curve_csv
+
+pair = bicrystal("FCC", "110")
+F = (np.eye(2), np.eye(2))
+choices = boundary_options(pair, 22., F, "families", family1="111", family2="331")
+for option in choices:
+    print(option["planes"], option["gap"])
+
+gb = [[0., 0.], choices[0]["middle"]]
+print(index_boundary(pair, 22., F, gb)["summary"])
+scan = recurrence(pair, 22., F, gb, max_length=150., tolerance=.1)
+for row in scan["matches"]:
+    print(row["length"], row["error"], row["step1"], row["step2"])
+curve_csv = recurrence_curve_csv(scan)
+```
 
 For a simple-cubic example, an unrotated [100] square of side 2 a₀ contains
 four atoms per grain under the half-open convention, or nine when all boundary

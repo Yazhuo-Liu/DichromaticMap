@@ -26,7 +26,7 @@ from .state import CellVertex, PatternParameters, PatternState, SelectedAtom
 from .strain import SelectedCellStrain
 
 FORMAT = "dichromatic-map-session"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 MAX_JSON_BYTES = 1_000_000
 MAX_MEMBER_BYTES = 8_000_000
 MAX_ARCHIVE_BYTES = 32_000_000
@@ -325,9 +325,11 @@ def _snapshot_from_payload(payload):
         raise ValueError("Unsupported DichromaticMap session format or schema version")
     state_fields = {1: _STATE_FIELDS_V1, 2: _STATE_FIELDS_V2, 3: _STATE_FIELDS_V4,
                     4: _STATE_FIELDS_V4, 5: _STATE_FIELDS_V6, 6: _STATE_FIELDS_V6,
-                    7: _STATE_FIELDS}[version]
-    if version >= 7 and isinstance(payload["state"], dict) and "guides" in payload["state"]:
+                    7: _STATE_FIELDS, 8: _STATE_FIELDS | {"gb_max_index", "guides"}}[version]
+    if version == 7 and isinstance(payload["state"], dict) and "guides" in payload["state"]:
         state_fields = state_fields | {"guides"}
+    if version == 8 and isinstance(payload["state"], dict) and "gb_max_length" in payload["state"]:
+        state_fields = state_fields | {"gb_max_length", "gb_tolerance"}
     raw = _fields(payload["state"], state_fields, "state")
     parameter_fields = _PARAMETER_FIELDS if version >= 6 else _PARAMETER_FIELDS_V5
     parameters = dict(_fields(raw["parameters"], parameter_fields, "parameters"))
@@ -362,6 +364,11 @@ def _snapshot_from_payload(payload):
         raise ValueError("Unknown interaction mode")
     state.interaction_mode = raw["interaction_mode"]
     state.display_rotation_deg = _number(raw["display_rotation_deg"], "display rotation", -180, 180)
+    if version >= 8:
+        state.gb_max_index = _integer(raw["gb_max_index"], "GB maximum index", 1, 48)
+    if "gb_max_length" in raw:
+        state.gb_max_length = _number(raw["gb_max_length"], "GB maximum length", 1, 1000)
+        state.gb_tolerance = _number(raw["gb_tolerance"], "GB return tolerance", 0, 0.5)
     if "guides" in raw:
         state.guides = _read_guides(raw["guides"])
     state.show_reference_axes = _boolean(raw["show_reference_axes"], "reference axes")
@@ -447,7 +454,8 @@ def _state_payload(state):
         "grain_colors": colors, "layer_symbols": symbols,
         "layer_size_scales": size_scales,
         "display_rotation_deg": float(state.display_rotation_deg),
-        "guides": _read_guides(state.guides),
+        "guides": _read_guides(state.guides), "gb_max_index": state.gb_max_index,
+        "gb_max_length": state.gb_max_length, "gb_tolerance": state.gb_tolerance,
         "show_reference_axes": bool(state.show_reference_axes), "selected_layer": int(state.selected_layer),
         "visible_grain_layers": [sorted(map(int, layers)) for layers in state.visible_grain_layers],
         "selected_points": [point.tolist() for point in state.selected_points],

@@ -28,7 +28,8 @@ function harness() {
       terminate() {this.terminated=true;}
     },
     Option: class {}, devicePixelRatio:1,
-    window: {matchMedia: () => ({matches:false}), addEventListener(type, fn) {windowEvents.set(type, fn);}, DichromaticRenderData:renderData},
+    window: {matchMedia: () => ({matches:false}), addEventListener(type, fn) {windowEvents.set(type, fn);},
+      DichromaticRenderData:renderData, DichromaticPeriodPlot:require("./period_plot.js")},
     document: {getElementById:node, querySelector: () => node("dummy"), querySelectorAll: () => [],
       addEventListener() {}, createElement: () => Object.assign(node(`created-${++sequence}`), {toBlob() {exports++;}})},
     setTimeout(fn, delay) {const id = ++sequence; timers.set(id,{fn,delay}); return id;},

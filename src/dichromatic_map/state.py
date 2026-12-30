@@ -130,6 +130,9 @@ class PatternState:
         self.display_rotation_deg = 0.0
         self.show_reference_axes = True
         self.guides = default_guides()
+        self.gb_max_index = 12
+        self.gb_max_length = 150.0
+        self.gb_tolerance = 0.1
         self.grain_colors = list(DEFAULT_GRAIN_COLORS)
         self.layer_symbols = default_layer_symbols(self.layer_count)
         self.layer_size_scales = default_layer_size_scales(self.layer_count)

@@ -17,7 +17,8 @@ const state = {
   center: [0, 0], scale: 1, width: 12, height: 9,
   visibleLayers: [new Set([0, 1]), new Set([0, 1])],
   colors: ["#1677d2", "#e35d35"], symbols: ["o", "d"], sizes: [1, 1],
-  mode: "idle", boundary: [], atoms: [], axialRepeat: 0,
+  mode: "idle", boundary: [], gbMaxIndex: 12, atoms: [], axialRepeat: 0,
+  gbMaxLength: 150, gbTolerance: .1,
   regions: [true, true, true, true], referenceAxes: true,
   nearEnabled: false, nearCell: null,
   deformations: identity(), translations: [[0, 0], [0, 0]],
@@ -36,6 +37,7 @@ let renderGeneration = 0;
 let analysisGeneration = 0;
 let geometryGeneration = 0;
 const analysisRequests = new Map();
+let gbPreview, gbIndex, gbPeriod;
 let vectorReading;
 let vectorPending;
 let renderTimer;
@@ -128,6 +130,8 @@ function postToWorker(message) {
 function retireWorker(error) {
   releaseAngleDrag();
   workerFailure = error;
+  gbIndex = null; clearBoundaryPreview();
+  updatePeriodicity();
   worker?.terminate();
   renderGeneration++; geometryGeneration++;
   invalidateAnalyses();
@@ -696,8 +700,11 @@ function selectedGuides(guides) {
 function guideLines() {
   if (!state.guides.enabled) return [];
   const guides = currentPattern() ? pattern.guides : previewVisibleData()?.guides;
-  const origin = screen(state.guides.anchor), lines = [], r = plotRect();
-  for (const guide of selectedGuides(guides)) {
+  return traceLines(selectedGuides(guides), state.guides.anchor);
+}
+function traceLines(guides, anchor) {
+  const origin = screen(anchor), lines = [], r = plotRect();
+  for (const guide of guides) {
     const [x, y] = rotate(guide.vector, state.displayRotation);
     const ends = clippedLine(origin, [x * r.width / state.width, -y * r.height / state.height]);
     if (!ends) continue;
@@ -712,8 +719,9 @@ function drawGuideLines(context, lines) {
   context.save();
   context.lineWidth = 1.4; context.globalAlpha = .78; context.setLineDash([6, 4]);
   for (const {guide, ends} of lines) {
-    context.strokeStyle = state.colors[guide.grain];
-    context.lineDashOffset = guide.grain * 5;
+    context.strokeStyle = guide.preview ? "#17212b" : state.colors[guide.grain];
+    context.lineDashOffset = guide.preview ? 0 : guide.grain * 5;
+    context.setLineDash(guide.preview ? [2, 4] : [6, 4]);
     context.beginPath(); context.moveTo(...ends[0]); context.lineTo(...ends[1]); context.stroke();
   }
   context.restore();
@@ -725,7 +733,7 @@ function drawGuideLabels(context, lines, r) {
   context.save(); context.font = "bold 11px Arial";
   context.textAlign = "left"; context.textBaseline = "middle";
   for (const {guide, ends} of lines) {
-    const text = guide[state.guides.label], width = (context.measureText(text)?.width ?? text.length * 6) + 8;
+    const text = guide.label ?? guide[state.guides.label], width = (context.measureText(text)?.width ?? text.length * 6) + 8;
     const height = 17;
     // Try both edges and then slide inward along the trace to avoid crowding.
     for (const t of [0, 1, .1, .9, .2, .8, .3, .7]) {
@@ -737,7 +745,7 @@ function drawGuideLabels(context, lines, r) {
                             top < b.top+b.height+2 && top+height+2 > b.top)) continue;
       occupied.push({left, top, width, height});
       context.fillStyle = "#ffffffef"; context.fillRect(left, top, width, height);
-      context.fillStyle = state.colors[guide.grain];
+      context.fillStyle = guide.preview ? "#17212b" : state.colors[guide.grain];
       context.fillText(text, left+4, top+height/2);
       break;
     }
@@ -751,6 +759,7 @@ function drawBoundary(context) {
     context.beginPath(); context.moveTo(...ends[0]); context.lineTo(...ends[1]);
     context.stroke(); context.restore();
   }
+  if ($("gb-vectors").checked) drawRepeatVectors(context);
   state.boundary.forEach((point, i) => {
     const [x, y] = screen(point);
     if (!inView(point)) return;
@@ -817,7 +826,7 @@ function draw() {
   ctx.beginPath();
   ctx.rect(r.left, r.top, r.width, r.height);
   ctx.clip();
-  const guides = guideLines();
+  const guides = [...guideLines(), ...boundaryTraces()];
   drawGuideLines(ctx, guides);
   drawAtoms(ctx);
   drawGuideLabels(ctx, guides, r);
@@ -971,6 +980,8 @@ function updateSummary() {
   updateTranslationControls();
   if (!metadata) return;
   updateGuideControls();
+  updateBoundaryIndex();
+  updatePeriodicity();
   for (const [id, mode] of [["pick-gb","boundary"],["pick-vector","vector"],["pick-cell","cell"]]) {
     $(id).classList.toggle("selected", state.mode === mode);
   }
@@ -1201,7 +1212,10 @@ function setMode(mode) {
   invalidateAnalyses();
   const previous = state.mode;
   state.mode = state.mode === mode ? "idle" : mode;
-  if (state.mode === "boundary") state.boundary = [];
+  if (state.mode === "boundary") {
+    state.boundary = []; $("gb-mode").value = "pick"; updateBoundaryMode();
+    if (state.manual.length === 4 && $("count-visible").checked) countManual();
+  }
   if (state.mode === "vector") { state.atoms = []; $("vector-annotation").hidden = true; }
   if (state.mode === "cell") { state.manual = []; state.manualLocalCutoff = null; $("manual-info").dataset.count = ""; }
   if (state.mode === "translate") {
@@ -1578,8 +1592,13 @@ async function selectAt(x, y) {
   }
   if (state.mode === "boundary") {
     const atom = nearestAtom(x, y); if (!atom) return setStatus("Click a visible atom for the boundary point");
+    if (state.boundary.length && Math.hypot(...atom.position.map((x, i) => x-state.boundary[0][i])) < 1e-10)
+      return setStatus("Pick a different projected position for B2.");
     state.boundary.push(atom.position);
-    if (state.boundary.length === 2) state.mode = "idle";
+    if (state.boundary.length === 2) {
+      state.mode = "idle";
+      if (state.manual.length === 4 && $("count-visible").checked) countManual();
+    }
     draw(); updateSummary(); setStatus(state.boundary.length === 2 ? "Boundary selected" : "Pick B2");
   } else if (state.mode === "vector") {
     const atom = nearestAtom(x, y); if (!atom) return setStatus("Click a visible atom for the vector point");
@@ -1672,6 +1691,7 @@ function fitPoints(points) {
   state.scale = Math.max(.1, Math.min(5, width / 12));
   $("field-slider").value = String(state.scale);
   viewSize(); renderRequest(); updateSummary();
+  return points.every(inView);
 }
 async function completeManual() {
   if (uniformStrainBlocked()) return setStatus("Reset grain moves and any prior strained base before completing a periodic cell.");
@@ -1872,7 +1892,8 @@ function sessionState() {
     reference_axes: state.referenceAxes, colors: state.colors, symbols: state.symbols,
     sizes: state.sizes, selected_layer: -1,
     visible_layers: state.visibleLayers.map(set => Array.from(set).sort((a, b) => a - b)),
-    boundary: state.boundary, atoms: state.atoms, manual: state.manual,
+    boundary: state.boundary, gb_max_index: state.gbMaxIndex, atoms: state.atoms, manual: state.manual,
+    gb_max_length: state.gbMaxLength, gb_tolerance: state.gbTolerance,
     manual_local_cutoff: state.manualFit ? null : state.manualLocalCutoff,
     manual_unstrained_cutoff: state.manualFit ? state.manualLocalCutoff : null,
     axial_repeat: state.axialRepeat,
@@ -1933,7 +1954,10 @@ async function importSession(file) {
     state.colors = raw.grain_colors; state.symbols = raw.layer_symbols;
     state.sizes = raw.layer_size_scales;
     state.visibleLayers = raw.visible_grain_layers.map(layers => new Set(layers));
-    state.boundary = raw.selected_points;
+    state.boundary = raw.selected_points; state.gbMaxIndex = raw.gb_max_index ?? 12;
+    state.gbMaxLength = raw.gb_max_length ?? 150; state.gbTolerance = raw.gb_tolerance ?? .1;
+    gbPeriod = null;
+    clearBoundaryPreview(); gbIndex = null;
     state.atoms = raw.selected_atoms.map(a => ({position:a.position, grain:a.grain_index, layer:a.layer, half_indices:a.half_indices}));
     const vertices = list => (list || []).map(v => ({position:v.position, layer:v.layer, source:v.source, endpoints:v.grain_positions,
       ...(nextMetadata.homophase ? {} : {layer2:v.second_layer})}));
@@ -2090,6 +2114,343 @@ $("center-view").addEventListener("click", centerView);
 $("fit-view").addEventListener("click", centerView);
 $("zoom-in").addEventListener("click", () => { state.scale = Math.max(.1,state.scale / 1.25); $("field-slider").value = state.scale; updateSummary(); renderRequest(); });
 $("zoom-out").addEventListener("click", () => { state.scale = Math.min(5,state.scale * 1.25); $("field-slider").value = state.scale; updateSummary(); renderRequest(); });
+// A GB is stored as two analysis coordinates. Indexed candidates and
+// previews are derived overlays and must never modify either grain.
+function boundaryGeometry() {
+  return {...crystalParameters(), angle:state.angle, deformations:state.deformations};
+}
+function boundaryOptionsInput() {
+  const mode = $("gb-mode").value;
+  const data = {...boundaryGeometry(), mode};
+  if (mode === "plane") {
+    data.grain = Number($("gb-grain").value);
+    data.plane = $("gb-plane").value.trim();
+  } else if (mode === "families") {
+    data.family1 = $("gb-first").value.trim();
+    data.family2 = $("gb-second").value.trim();
+  } else if (mode === "inclination") {
+    const value = $("gb-inclination").value.trim();
+    data.inclination = value ? Number(value) : null;
+  }
+  return data;
+}
+function clearBoundaryPreview() {
+  gbPreview = null;
+  $("gb-choices").classList.add("hidden");
+  $("gb-follows").classList.add("hidden");
+  $("gb-apply").disabled = true;
+  $("gb-message").textContent = "";
+}
+function updateBoundaryMode() {
+  clearBoundaryPreview();
+  const mode = $("gb-mode").value;
+  $("gb-pick-hint").classList.toggle("hidden", mode !== "pick");
+  $("gb-define").classList.toggle("hidden", mode === "pick");
+  for (const name of ["plane", "inclination", "families"])
+    $("gb-from-" + name).classList.toggle("hidden", name !== mode);
+  scheduleDraw();
+}
+function currentBoundaryOption() {
+  if (!gbPreview?.options || gbPreview.key !== JSON.stringify(boundaryOptionsInput())) return null;
+  return gbPreview.options[Number($("gb-solution").value)];
+}
+function boundaryDirection(option) {
+  const follow = $("gb-follow").value;
+  return gbPreview.mode === "families" && follow !== "middle" ? option.vectors[Number(follow)] : option.middle;
+}
+function boundaryError(error) {
+  return error.message.trim().split("\n").at(-1).replace(/^ValueError: /, "");
+}
+async function previewBoundary() {
+  clearBoundaryPreview();
+  scheduleDraw();
+  const input = boundaryOptionsInput();
+  if (input.mode === "inclination" && !Number.isFinite(input.inclination)) {
+    $("gb-message").textContent = "Enter a finite inclination in degrees."; return;
+  }
+  const preview = {key:JSON.stringify(input), mode:input.mode, grain:input.grain};
+  gbPreview = preview;
+  $("gb-message").textContent = "Checking plane traces…";
+  try {
+    const options = await request("boundary_options", input);
+    if (gbPreview !== preview || preview.key !== JSON.stringify(boundaryOptionsInput())) return;
+    if (!options.length) {
+      $("gb-message").textContent = "No compatible trace. Check each family's view axis."; return;
+    }
+    preview.options = options;
+    $("gb-solution").replaceChildren(...options.map((o, i) => new Option(o.label, String(i))));
+    $("gb-solution").value = "0";
+    $("gb-choices").classList.remove("hidden");
+    $("gb-follows").classList.toggle("hidden", input.mode !== "families");
+    $("gb-apply").disabled = false;
+    $("gb-message").textContent = `${options.length} solution${options.length === 1 ? "" : "s"} · preview only`;
+    draw();
+  } catch (error) {
+    if (gbPreview === preview) $("gb-message").textContent = boundaryError(error);
+  }
+}
+function applyBoundary() {
+  const option = currentBoundaryOption();
+  if (!option) return;
+  const [x, y] = state.boundary[0] || [0, 0], [dx, dy] = boundaryDirection(option);
+  state.boundary = [[x, y], [x+dx, y+dy]];
+  gbPreview.applied = true;
+  $("gb-message").textContent = "GB applied. Choose another solution to preview it.";
+  setMode("idle");
+  if (state.manual.length === 4 && $("count-visible").checked) countManual();
+  setStatus("Boundary applied · B2 marks the direction");
+}
+function updateBoundaryIndex() {
+  if ($("gb-max-index") !== document.activeElement) $("gb-max-index").value = String(state.gbMaxIndex);
+  if (gbPreview && gbPreview.key !== JSON.stringify(boundaryOptionsInput())) clearBoundaryPreview();
+  if (state.boundary.length !== 2 || workerFailure) {
+    gbIndex = null;
+    $("gb-traces").classList.add("hidden");
+    return;
+  }
+  const input = {...boundaryGeometry(), boundary:state.boundary, max_index:state.gbMaxIndex};
+  const key = JSON.stringify(input);
+  if (gbIndex?.key === key) return;
+  const index = {key};
+  gbIndex = index;
+  $("gb-index").textContent = "Indexing boundary…";
+  $("gb-traces").classList.add("hidden");
+  request("index_boundary", input).then(result => {
+    if (gbIndex !== index) return;
+    index.result = result;
+    $("gb-index").textContent = result.summary;
+    for (const [grain, {candidates}] of result.grains.entries()) {
+      const select = $("gb-trace-" + grain);
+      select.replaceChildren(new Option("Off",""), ...candidates.map((c, i) => new Option(c.label, String(i))));
+      select.value = "";
+      select.disabled = !candidates.length;
+    }
+    $("gb-traces").classList.remove("hidden");
+    scheduleDraw();
+  }).catch(error => {
+    if (gbIndex === index) $("gb-index").textContent = boundaryError(error);
+  });
+}
+function boundaryTraces() {
+  const guides = [];
+  const option = currentBoundaryOption();
+  if (option && !gbPreview.applied) {
+    option.planes.forEach((plane, i) => {
+      const grain = gbPreview.grain ?? i;
+      guides.push({grain, vector:option.vectors[i], label:`G${grain+1} ${plane}`});
+    });
+    guides.push({vector:boundaryDirection(option), label:"GB preview", preview:true});
+  } else if (gbIndex?.result && state.boundary.length === 2) {
+    for (const [grain, {candidates}] of gbIndex.result.grains.entries()) {
+      const candidate = candidates[$("gb-trace-" + grain).value];
+      if (candidate) guides.push({grain, vector:candidate.vector, label:`G${grain+1} ${candidate.plane}`});
+    }
+  }
+  return traceLines(guides, state.boundary[0] || [0,0]);
+}
+$("gb-mode").addEventListener("change", updateBoundaryMode);
+for (const id of ["gb-grain","gb-plane","gb-inclination","gb-first","gb-second"]) {
+  $(id).addEventListener("input", () => { clearBoundaryPreview(); scheduleDraw(); });
+}
+$("gb-preview").addEventListener("click", previewBoundary);
+$("gb-apply").addEventListener("click", applyBoundary);
+for (const id of ["gb-solution", "gb-follow"]) $(id).addEventListener("change", () => {
+  if (gbPreview?.options) {
+    gbPreview.applied = false;
+    $("gb-message").textContent = `${gbPreview.options.length} solutions · preview only`;
+    draw();
+  }
+});
+for (const grain of [0,1]) $("gb-trace-" + grain).addEventListener("change", () => {
+  if (gbPreview && !gbPreview.applied) clearBoundaryPreview();
+  draw();
+});
+$("gb-max-index").addEventListener("change", () => {
+  const n = Number($("gb-max-index").value);
+  if (!Number.isInteger(n) || n < 1 || n > 48) {
+    $("gb-max-index").value = String(state.gbMaxIndex);
+    return setStatus("Use an integer index bound from 1 to 48.");
+  }
+  state.gbMaxIndex = n;
+  updateBoundaryIndex(); draw();
+});
+function periodInput() {
+  return {...boundaryGeometry(), boundary:state.boundary, grain_displacements:state.grainDisplacements,
+    translations:state.translations, max_length:state.gbMaxLength, tolerance:state.gbTolerance};
+}
+function updatePeriodicity() {
+  for (const [id, field] of [["gb-max-length","gbMaxLength"],["gb-tolerance","gbTolerance"]]) {
+    if ($(id) !== document.activeElement) $(id).value = String(state[field]);
+  }
+  const regional = state.grainDisplacements.some(ops => ops.some(move => move.bounds != null));
+  const blocked = workerFailure ? "Restart the engine to analyze the GB."
+    : regional ? "Undo regional moves before analyzing GB periodicity."
+    : state.boundary.length !== 2 ? "Define a GB first." : "";
+  if (gbPeriod && (blocked || gbPeriod.key !== JSON.stringify(periodInput()))) {
+    gbPeriod = null; scheduleDraw();
+  }
+  const count = gbPeriod?.result?.matches.length || 0;
+  $("gb-analyze").disabled = !!blocked || !!gbPeriod?.pending;
+  $("gb-csv").disabled = count === 0;
+  $("gb-matches").classList.toggle("hidden", count === 0);
+  $("gb-curve-panel").classList.toggle("hidden", !gbPeriod?.plot);
+  $("gb-period-status").textContent = blocked || gbPeriod?.fitHint || gbPeriod?.message || "Ready to analyze the current GB.";
+}
+async function analyzePeriodicity() {
+  if ($("gb-analyze").disabled) return;
+  const input = periodInput();
+  const period = {key:JSON.stringify(input), pending:true, message:"Searching for layer-preserving repeats…"};
+  gbPeriod = period; updatePeriodicity(); scheduleDraw();
+  try {
+    const result = await request("recurrence", input);
+    if (gbPeriod !== period) return;
+    period.plot = new window.DichromaticPeriodPlot(result, input.tolerance);
+    period.result = result;
+    const count = result.matches.length;
+    period.message = count ? `${count} ${count === 1 ? "minimum" : "minima"} within tolerance · shortest first`
+      : "No minima within tolerance. Increase max length or tolerance.";
+    $("gb-match").replaceChildren(...result.matches.map(({length, error}, i) =>
+      new Option(`L ${length.toFixed(6)} · E ${error.toPrecision(5)}`, String(i))));
+    $("gb-match").value = "0";
+    selectPeriodMatch();
+  } catch (error) {
+    period.message = boundaryError(error);
+  } finally {
+    period.pending = false;
+    if (gbPeriod === period) { updatePeriodicity(); drawPeriodPlot(); }
+  }
+}
+function currentPeriodMatch() {
+  if (!gbPeriod?.result || gbPeriod.key !== JSON.stringify(periodInput())) return null;
+  return gbPeriod.result.matches[Number($("gb-match").value)];
+}
+function selectPeriodMatch() {
+  const m = currentPeriodMatch();
+  if (!m) return;
+  gbPeriod.fitHint = "";
+  $("gb-period-status").textContent = gbPeriod.message;
+  if (!gbPeriod.plot.inRange(m.length)) gbPeriod.plot.focus(m.length);
+  const fmt = x => x.toPrecision(6);
+  const signed = x => (x > 0 ? "+" : "") + fmt(x);
+  $("gb-period-detail").textContent = [
+    `L ${m.length.toFixed(8)} · E ${fmt(m.error)}`,
+    ...[1,2].map(g => `G${g}  k = (${m["k"+g].join(", ")})\n  ${m["step"+g]}\n  v = (${m["v"+g].map(fmt).join(", ")})\n  s ${fmt(m["s"+g])} · q ${signed(m["q"+g])} · d ${fmt(m["d"+g])}`),
+    `Δt ${signed(m.parallel)} · Δn ${signed(m.normal)}`,
+    `f = 2Δt / (s₁+s₂) = ${signed(100*m.misfit)}%`,
+  ].join("\n");
+  scheduleDraw();
+}
+function repeatPoints() {
+  const match = currentPeriodMatch();
+  if (!match) return [];
+  const origin = state.boundary[0];
+  const ideal = gbPeriod.result.tangent.map(t => t * match.length);
+  return [origin, ...[match.v1, match.v2, ideal].map(v => v.map((x, i) => x + origin[i]))];
+}
+function drawRepeatVectors(context) {
+  // Nested line widths and head sizes keep coincident vectors visible.
+  const [start, ...ends] = repeatPoints().map(screen);
+  if (!start) return;
+  context.save();
+  const colors = [...state.colors, "#17212b"], dashes = [[], [8,6], [2,4]];
+  ends.forEach(([x,y], i) => {
+    context.strokeStyle = colors[i]; context.lineWidth = [6,4,2][i];
+    context.setLineDash(dashes[i]);
+    context.beginPath(); context.moveTo(...start); context.lineTo(x,y); context.stroke();
+    const dx = x-start[0], dy = y-start[1], length = Math.hypot(dx,dy);
+    if (length < 1e-5) return;
+    const size = Math.min([17,12,7][i], length*(.65-.15*i));
+    const u = size*dx/length, v = size*dy/length;
+    context.beginPath(); context.moveTo(x,y);
+    context.lineTo(x-u-v*.45,y-v+u*.45); context.lineTo(x-u+v*.45,y-v-u*.45);
+    context.closePath(); context.fillStyle = colors[i]; context.fill();
+  });
+  context.restore();
+}
+for (const [id, field, min, max] of [["gb-max-length","gbMaxLength",1,1000],["gb-tolerance","gbTolerance",0,.5]]) {
+  $(id).addEventListener("input", () => {
+    const value = Number($(id).value);
+    if ($(id).value && value >= min && value <= max) state[field] = value;
+    else gbPeriod = null;
+    updatePeriodicity(); scheduleDraw();
+  });
+  $(id).addEventListener("change", () => {
+    const value = Number($(id).value);
+    if (!$(id).value || !(value >= min && value <= max)) {
+      $(id).value = String(state[field]);
+      setStatus(`Enter a value from ${min} to ${max} a₀.`);
+    }
+  });
+}
+$("gb-analyze").addEventListener("click", analyzePeriodicity);
+$("gb-match").addEventListener("change", () => { selectPeriodMatch(); drawPeriodPlot(); });
+$("gb-vectors").addEventListener("change", scheduleDraw);
+$("gb-fit").addEventListener("click", () => {
+  const points = repeatPoints();
+  if (!points.length) return;
+  $("gb-vectors").checked = true;
+  gbPeriod.fitHint = fitPoints(points) ? ""
+    : "The repeat exceeds the 5× field. Some vector endpoints are outside the view.";
+  updatePeriodicity();
+});
+$("gb-csv").addEventListener("click", () => {
+  if (currentPeriodMatch())
+    downloadBlob(new Blob([gbPeriod.result.csv], {type:"text/csv;charset=utf-8"}), "gb-periodicity.csv");
+});
+function drawPeriodPlot() {
+  const plot = gbPeriod?.plot;
+  if (!plot) return;
+  $("gb-key-d1").style.borderColor = state.colors[0];
+  $("gb-key-d2").style.borderColor = state.colors[1];
+  plot.draw($("gb-curve"), state.colors, Number($("gb-match").value), devicePixelRatio || 1,
+    {d1:$("gb-show-d1").checked, d2:$("gb-show-d2").checked, error:$("gb-show-e").checked});
+  $("gb-focus").disabled = !plot.result.matches.length;
+  $("gb-zoom-in").disabled = plot.span <= plot.minimumSpan;
+  $("gb-zoom-out").disabled = $("gb-reset").disabled = plot.span === plot.maximum;
+  $("gb-pan").max = String(plot.maximum - plot.span);
+  $("gb-pan").value = String(plot.start);
+  $("gb-pan").classList.toggle("hidden", plot.span === plot.maximum);
+  $("gb-curve-tip").textContent = plot.result.matches.length
+    ? "Click a dot to select a minimum, then Focus to inspect nearby lengths."
+    : "Zoom in with + and pan with the slider to inspect residuals above tolerance.";
+}
+for (const [id, factor] of [["gb-zoom-in", .5], ["gb-zoom-out", 2], ["gb-reset", Infinity]]) {
+  $(id).addEventListener("click", () => {
+    const plot = gbPeriod?.plot;
+    if (!plot) return;
+    const match = currentPeriodMatch();
+    const center = match && plot.inRange(match.length) ? match.length : plot.start + plot.span/2;
+    plot.focus(center, plot.span * factor);
+    drawPeriodPlot();
+  });
+}
+for (const id of ["gb-show-d1", "gb-show-d2", "gb-show-e"]) $(id).addEventListener("change", drawPeriodPlot);
+$("gb-focus").addEventListener("click", () => {
+  const match = currentPeriodMatch();
+  if (!match) return;
+  gbPeriod.plot.focusMatch(Number($("gb-match").value));
+  drawPeriodPlot();
+});
+$("gb-pan").addEventListener("input", () => {
+  const plot = gbPeriod?.plot;
+  if (!plot) return;
+  plot.start = Number($("gb-pan").value);
+  drawPeriodPlot();
+});
+$("gb-curve").addEventListener("click", event => {
+  const plot = gbPeriod?.plot;
+  if (!plot) return;
+  const rect = $("gb-curve").getBoundingClientRect();
+  const index = plot.nearest(event.clientX - rect.left, event.clientY - rect.top);
+  if (index < 0) return;
+  $("gb-match").value = String(index);
+  selectPeriodMatch(); drawPeriodPlot();
+});
+$("gb-periodicity").addEventListener("toggle", drawPeriodPlot);
+$("gb-curve-csv").addEventListener("click", () => {
+  if (gbPeriod?.plot)
+    downloadBlob(new Blob([gbPeriod.plot.csv()], {type:"text/csv;charset=utf-8"}), "gb-curve.csv");
+});
 function alignmentTargets() {
   const targets = new Map();
   if (state.guides.enabled && currentPattern()) {
@@ -2198,8 +2559,12 @@ for (const id of ["plot-legend-panel", "vector-annotation"]) {
     if (panel.open && !event.target.closest("summary")) panel.open = false;
   });
 }
-$("g1-color").addEventListener("input", () => { state.colors[0] = $("g1-color").value; refreshVectorReadout(); scheduleDraw(); });
-$("g2-color").addEventListener("input", () => { state.colors[1] = $("g2-color").value; refreshVectorReadout(); scheduleDraw(); });
+for (const grain of [0,1]) {
+  const field = $("g" + (grain+1) + "-color");
+  field.addEventListener("input", () => {
+    state.colors[grain] = field.value; refreshVectorReadout(); scheduleDraw(); drawPeriodPlot();
+  });
+}
 $("lattice-constant").addEventListener("change", () => {
   const value = Number($("lattice-constant").value);
   if (Number.isFinite(value) && value > 0) state.a0 = value;
@@ -2209,7 +2574,7 @@ $("reset-appearance").addEventListener("click", () => {
   state.colors = ["#1677d2","#e35d35"]; state.symbols = metadata.symbols;
   state.sizes = Array(metadata.layers).fill(1);
   $("g1-color").value = state.colors[0]; $("g2-color").value = state.colors[1];
-  refreshVectorReadout(); rebuildLayers(); draw();
+  refreshVectorReadout(); rebuildLayers(); draw(); drawPeriodPlot();
 });
 $("restore-imported").addEventListener("click", () => {
   if (!state.nearCell || state.manualFit) return;
@@ -2417,6 +2782,6 @@ document.addEventListener("keydown", event => {
   else if (key === "2") regionPreset([false,true,true,false]);
   else if (key === "escape") { clearTranslationSelection(); state.mode = "idle"; updateSummary(); }
 });
-window.addEventListener("resize", () => { if (metadata) renderRequest(); });
+window.addEventListener("resize", () => { if (metadata) renderRequest(); drawPeriodPlot(); });
 
 loadMetadata().catch(fail);

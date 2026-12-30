@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from ._qt import QtCore, QtGui, QtWidgets, pg
 from .markers import marker_icon
+from .boundary import BoundaryPanel
+from .recurrence import RecurrencePanel
 from ..appearance import (
     DEFAULT_GRAIN_COLORS,
     MAX_LAYER_SIZE_SCALE,
@@ -544,6 +546,15 @@ class ControlDock:
         self.axial_spin.setToolTip(axial_help)
         vector_options_layout.addRow(self.axial_image_label, self.axial_spin)
         interaction_layout.addWidget(self.vector_options_widget, 2, 0, 1, 2)
+        self.gb_planes_section = CollapsibleSection("GB planes", expanded=False)
+        self.gb_planes = BoundaryPanel(self.owner)
+        self.gb_planes_section.content_layout.addWidget(self.gb_planes)
+        interaction_layout.addWidget(self.gb_planes.summary, 3, 0, 1, 2)
+        interaction_layout.addWidget(self.gb_planes_section, 4, 0, 1, 2)
+        self.gb_periodicity_section = CollapsibleSection("GB periodicity", expanded=False)
+        self.gb_periodicity = RecurrencePanel(self.owner)
+        self.gb_periodicity_section.content_layout.addWidget(self.gb_periodicity)
+        interaction_layout.addWidget(self.gb_periodicity_section, 5, 0, 1, 2)
 
         interaction_layout.removeWidget(self.center_button)
         display_layout.addWidget(self.center_button, 3, 0, 1, 2)

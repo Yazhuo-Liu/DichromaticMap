@@ -744,9 +744,29 @@ untouched, and its temporary resources are released even if export fails. The
 `White background (atoms only)` checkbox is initially checked. Neither export
 preference is part of the session schema. SVG always contains atoms only.
 
+## Boundary planes and one-dimensional recurrence
+
+`boundary_options` and `index_boundary` in `boundary.py` use the guide map
+T = F R(±θ/2) P, where P projects cubic indices into each grain's zone frame.
+A primitive normal h must obey h·z = 0 for zone axis z. Its trace follows
+T(z × h). The measured GB normal n pulls back to Tᵀn, normalized in the
+reference crystal. Deviations are measured between lines in the analysis
+plane. For a primitive layer basis A in a/2 units, set (p, q) = hᵀA.
+The shortest trace step has coefficients (q, −p)/gcd(p, q), respecting centering.
+
+`recurrence` in `recurrence.py` searches along the actual GB. For a reduced
+basis u, v, take R = max(‖u+v‖, ‖u−v‖)/2. Enumerate the strip −R ≤ s ≤ Lmax+R,
+|q| ≤ R. Subtracting L² from the squared distances leaves lines −2sL+s²+q².
+Form each lower envelope, merge breakpoints and minimize the larger quadratic
+on each interval. Check shared corners and exclude a truncated descending
+tail. Detection is independent of plot sampling. Over 100000 strip sites in
+one grain or 24000 merged intervals, the viewer requests a shorter scan.
+Schema 8 saves `gb_max_length` and `gb_tolerance` (defaults 150 and 0.1).
+Results are recomputed on demand.
+
 ## Session persistence and numerical export
 
-`session.py` stores a `.dmap` ZIP archive with schema version 7. `session.json`
+`session.py` stores a `.dmap` ZIP archive with schema version 8. `session.json`
 contains explicit physical and display inputs, not a dump of `PatternState`:
 current lattice/axis/angle replace potentially stale launch parameters, arrays
 become ordinary JSON lists, and selected atom indices retain their grain and
@@ -766,6 +786,7 @@ repeats grain 1) and `lattice_ratio` = a₀(G2)/a₀(G1) (default 1), the cell `
 vertex's `second_layer`; schemas 1–5 load as homophase bicrystals. A homophase
 vertex must use one layer in both grains. The optional schema 7 `guides` record holds visibility,
 family selections, label mode and anchor. Missing guides default to off.
+Schema 8 stores `guides` and the `gb_max_index` search limit. Older files default to 12.
 Schema 7 drops the method selector
 and automatic search bounds. Legacy applied cells retain their matrices,
 but importing automatic mode leaves local matching off. Unsupported future

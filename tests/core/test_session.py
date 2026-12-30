@@ -23,6 +23,9 @@ def populated_state():
     state = PatternState(PatternParameters(lattice="SC", axis="111", angle_deg=17.123456789,
                                            width=14, height=8, lattice_constant=4.1,
                                            marker_size=25, view_scale=1.5))
+    state.gb_max_index = 9
+    state.gb_max_length = 95.5
+    state.gb_tolerance = 0.025
     state.display_rotation_deg = 33.7
     state.show_reference_axes = False
     state.grain_colors = ["#116633", "#9922aa"]
@@ -75,6 +78,9 @@ def manual_strain_state():
 
 def add_legacy_settings(payload, method="local"):
     payload["state"].pop("guides")
+    payload["state"].pop("gb_max_index")
+    payload["state"].pop("gb_max_length")
+    payload["state"].pop("gb_tolerance")
     payload["settings"].update(strain_percent=2.0, search_index=12)
     payload["state"]["near_method"] = method
 
@@ -167,6 +173,8 @@ def test_roundtrip_full_state_and_partial_picking_without_cached_results(tmp_pat
     assert after.parameters == before.parameters
     assert after.angle_deg == 17.123456789
     assert after.display_rotation_deg == 33.7
+    assert after.gb_max_index == 9
+    assert after.gb_max_length == 95.5 and after.gb_tolerance == 0.025
     assert not after.show_reference_axes
     assert after.grain_colors == before.grain_colors == ["#116633", "#9922aa"]
     assert after.layer_symbols == before.layer_symbols == ["number:256", "star", "t2"]
@@ -294,6 +302,10 @@ def test_save_uses_current_geometry_and_exact_angle_not_launch_parameters(tmp_pa
     lambda p: p.update(format="another-format"),
     lambda p: p.update(schema_version=999),
     lambda p: p.update(schema_version=True),
+    lambda p: p["state"].update(gb_max_index=True),
+    lambda p: p["state"].update(gb_max_index=49),
+    lambda p: p["state"].update(gb_max_length=0.99),
+    lambda p: p["state"].update(gb_tolerance=0.51),
     lambda p: p.update(view_range=[1, -1, 0, 2]),
     lambda p: p["state"]["parameters"].update(angle_deg=float("nan")),
     lambda p: p["state"]["parameters"].update(width=float("inf")),
@@ -615,3 +627,25 @@ def test_invalid_guide_settings_rejected(tmp_path, updates):
     rewrite_metadata(path, lambda p: p["state"]["guides"].update(updates))
     with pytest.raises(ValueError):
         session.load_session(path)
+
+@pytest.mark.parametrize("has_guides", [False, True])
+def test_v7_boundary_defaults_preserve_points(tmp_path, has_guides):
+    path = tmp_path / "before-gb-indexing.dmap"
+    before = populated_state()
+    before.guides["enabled"] = True
+    session.save_session(path, before, SETTINGS, VIEW)
+
+    def downgrade(payload):
+        payload["schema_version"] = 7
+        payload["state"].pop("gb_max_index")
+        payload["state"].pop("gb_max_length")
+        payload["state"].pop("gb_tolerance")
+        if not has_guides:
+            payload["state"].pop("guides")
+
+    rewrite_metadata(path, downgrade)
+    after = session.load_session(path).state
+    assert after.gb_max_index == 12
+    assert after.gb_max_length == 150. and after.gb_tolerance == .1
+    assert after.guides["enabled"] is has_guides
+    np.testing.assert_array_equal(after.selected_points, before.selected_points)

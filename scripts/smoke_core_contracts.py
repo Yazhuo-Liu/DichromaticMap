@@ -9,6 +9,8 @@ def run_core_contracts(bridge=None):
     from dichromatic_map import cells, crystal, matching, strain
 
     from dichromatic_map.guides import crystal_guides
+    from dichromatic_map.boundary import boundary_options, index_boundary
+    from dichromatic_map.recurrence import recurrence
 
     # In the [110] frame e_x = [-1 1 0]/sqrt(2), e_y = [0 0 1].
     # The two {111} traces have slopes ±sqrt(2). A simple xy shear
@@ -20,6 +22,24 @@ def run_core_contracts(bridge=None):
     sheared = next(g for g in guides if g["grain"] == 1 and g["family"] == "110")
     x, y = sheared["vector"]
     assert abs(x - .2*y) < 1e-12
+
+    pair = crystal.bicrystal()
+    gradients = [np.eye(2)] * 2
+    options = boundary_options(pair, 22, gradients, "families", family1="111", family2="331")
+    assert len(options) == 4 and abs(options[0]["gap"] - 0.00171367445) < 1e-10
+    line = [[0., 0.], options[0]["middle"]]
+    indexed = index_boundary(pair, 22, gradients, line)
+    nearest = [item["candidates"][0] for item in indexed["grains"]]
+    assert [item["plane"] for item in nearest] == ["(1 −1 1)", "(3 −3 1)"]
+    assert np.allclose([item["repeat"] for item in nearest], np.sqrt([6, 38])/2, rtol=0, atol=1e-12)
+
+    scan = recurrence(pair, 22, gradients, line)
+    assert len(scan["matches"]) == 14
+    row = scan["matches"][0]
+    assert abs(row["length"] - 6.14406918065) < 1e-10
+    assert abs(row["error"] - .020345030486) < 1e-10
+    assert row["step1"] == "5 × a₁/2 [−1 1 2]" and row["step2"] == "2 × a₂/2 [−1 1 6]"
+    assert np.allclose(scan["error"], np.maximum(scan["d1"], scan["d2"]), atol=1e-12, rtol=0)
 
     def grain(points):
         return crystal.ProjectedGrain(

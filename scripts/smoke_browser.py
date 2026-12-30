@@ -941,6 +941,92 @@ def check_guides(page, output):
     return guides
 
 
+def check_boundary(page, output):
+    """Use the four trace pairs of FCC [110] {111}/{331} at θ = 22°."""
+    page.locator("#gb-planes > summary").click()
+    page.locator("#gb-mode").select_option("families")
+    page.locator("#gb-preview").click()
+    page.wait_for_function("gbPreview?.options?.length === 4")
+    assert page.locator("#gb-solution option").count() == 4
+    assert page.evaluate("state.boundary.length === 0 && boundaryTraces().length === 3")
+    page.locator("#gb-solution").select_option("1")
+    assert page.evaluate("Math.abs(currentBoundaryOption().gap) > 20")
+    page.locator("#gb-solution").select_option("0")
+    page.locator("#gb-apply").click()
+    page.wait_for_function("!!gbIndex?.result")
+    result = page.evaluate("gbIndex.result")
+    assert abs(result["inclination"] - 65.73646715) < 1e-7
+    for i, grain in enumerate(result["grains"]):
+        best = grain["candidates"][0]
+        assert abs(best["deviation"] - (1 - 2*i) * .0008568372) < 1e-8
+        page.locator(f"#gb-trace-{i}").select_option("0")
+    assert page.evaluate("boundaryTraces().length === 2 && state.angle === 22")
+    page.screenshot(path=str(output / "gb-planes.png"))
+    page.locator("#gb-planes > summary").click()
+    return result["summary"]
+
+
+def check_periodicity(page, output):
+    page.locator("#gb-periodicity > summary").click()
+    original = page.evaluate("sessionState()")
+    page.locator("#gb-analyze").click()
+    page.wait_for_function("!!gbPeriod?.result")
+    matches = page.evaluate("gbPeriod.result.matches")
+    assert len(matches) == page.locator("#gb-match option").count() == 14
+    assert abs(matches[0]["length"] - 6.14406918065) < 1e-9
+    assert abs(matches[0]["error"] - .020345030486) < 1e-9
+    assert page.evaluate("repeatPoints().length === 4")
+    curve = page.locator("#gb-curve")
+    assert curve.is_visible()
+    points = page.evaluate("gbPeriod.plot.points")
+    for i, (x, y) in reversed(list(enumerate(points))):
+        curve.click(position={"x": x, "y": y})
+        assert page.locator("#gb-match").input_value() == str(i)
+    page.screenshot(path=str(output / "gb-curve.png"))
+    page.locator("#gb-focus").click()
+    page.locator("#gb-show-d2").uncheck()
+    assert page.evaluate("gbPeriod.plot.inRange(currentPeriodMatch().length)")
+    page.locator("#gb-show-d2").check()
+    page.screenshot(path=str(output / "gb-focus.png"))
+    page.locator("#gb-zoom-in").click()
+    assert page.locator("#gb-pan").is_visible()
+    page.locator("#gb-match").select_option("13")
+    assert page.evaluate("gbPeriod.plot.inRange(currentPeriodMatch().length)")
+    page.locator("#gb-reset").click()
+    assert not page.locator("#gb-pan").is_visible()
+    page.locator("#gb-match").select_option("1")
+    assert f'{matches[1]["length"]:.8f}' in page.locator("#gb-period-detail").inner_text()
+    page.locator("#gb-match").select_option("0")
+    page.locator("#gb-fit").click()
+    page.evaluate("async () => {await waitForCurrentRender(); draw();}")
+    assert page.evaluate("repeatPoints().every(inView)")
+    assert page.evaluate("sessionState()") == original
+    with page.expect_download() as exported:
+        page.locator("#gb-csv").click()
+    path = output / "gb-periodicity.csv"
+    exported.value.save_as(path)
+    assert path.read_text().splitlines() == page.evaluate("gbPeriod.result.csv").splitlines()
+    page.screenshot(path=str(output / "gb-periodicity.png"))
+    page.locator("#gb-tolerance").fill("0")
+    assert page.locator("#gb-csv").is_disabled() and page.evaluate("!gbPeriod")
+    page.locator("#gb-analyze").click()
+    page.wait_for_function("gbPeriod?.result?.matches?.length === 0")
+    assert curve.is_visible() and page.locator("#gb-csv").is_disabled()
+    with page.expect_download() as exported:
+        page.locator("#gb-curve-csv").click()
+    path = output / "gb-curve.csv"
+    exported.value.save_as(path)
+    rows = path.read_text().splitlines()
+    assert rows[0] == "length,d1,d2,error"
+    assert len(rows) == 1 + page.evaluate("gbPeriod.result.lengths.length")
+    values = [list(map(float, row.split(","))) for row in rows[1:]]
+    assert all(max(d1, d2) == error for _, d1, d2, error in values)
+    assert any(abs(l - matches[0]["length"]) < 1e-9 and abs(e - matches[0]["error"]) < 1e-9
+               for l, _, _, e in values)
+    page.locator("#gb-periodicity > summary").click()
+    return matches[0]
+
+
 def check_app(page, output, fixture):
     page.wait_for_function("typeof pattern !== 'undefined' && pattern && !document.getElementById('tutorial-start').disabled")
     page.evaluate("async () => { if (typeof waitForCurrentRender === 'function') await waitForCurrentRender(); draw(); }")
@@ -986,6 +1072,8 @@ def check_app(page, output, fixture):
     page.wait_for_function("currentPattern() && pattern.local?.length > 0 && visibleData().localMarkers.count > 0")
     assert "min / mean / max" in page.locator("#near-info").text_content()
     near.evaluate("button => {button.closest('details').open=false}")
+    boundary = check_boundary(page, output)
+    periodicity = check_periodicity(page, output)
     page.locator("#session-file").set_input_files(session)
     page.wait_for_function("expected => state.angle === expected.angle && pattern.angle === expected.angle && (typeof currentPattern !== 'function' || currentPattern())", arg=initial)
     restored = page.evaluate("() => ({angle: state.angle, colors: [...state.colors], axis: state.axis, lattice: state.lattice})")
@@ -1030,7 +1118,8 @@ def check_app(page, output, fixture):
     exports = check_clean_exports(page, output)
     translations = check_translations(page, output)
     absolute_translations = check_absolute_translations(page, output)
-    return {"buffers": buffers, "guides": guides, "localMatching": "passed", "session": "restored", "png": ["pattern.png", "atoms.png"], "gpu": gpu, "angleDrag": drag,
+    return {"buffers": buffers, "guides": guides, "boundary": boundary, "periodicity": periodicity,
+            "localMatching": "passed", "session": "restored", "png": ["pattern.png", "atoms.png"], "gpu": gpu, "angleDrag": drag,
             "plotInteractions": interactions, "cleanExports": exports, "translations": translations,
             "absoluteTranslations": absolute_translations}
 

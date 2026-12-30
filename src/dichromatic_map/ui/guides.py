@@ -17,6 +17,7 @@ class CrystalGuides(pg.GraphicsObject):
         self._rect = QtCore.QRectF()
         self._key = None
         self.traces = []
+        self.boundary_traces = []
         self.hide()
 
     def catalog(self):
@@ -43,6 +44,13 @@ class CrystalGuides(pg.GraphicsObject):
             ends = self.plot._line_box_intersections(anchor, anchor + direction)
             if len(ends) == 2:
                 self.traces.append((item["grain"], item[options["label"]], ends))
+        if self.boundary_traces:
+            points = self.plot.owner.state.selected_points
+            anchor = self.plot._to_view(points[0]) if points else np.zeros(2)
+            for grain, label, vector in self.boundary_traces:
+                ends = self.plot._line_box_intersections(anchor, anchor + self.plot._to_view(vector))
+                if len(ends) == 2:
+                    self.traces.append((grain, label, ends))
         rect = self.plot.view_box.rect()
         if self._rect != rect:
             self.prepareGeometryChange()
@@ -84,12 +92,15 @@ class CrystalGuides(pg.GraphicsObject):
         labels = []
         for grain, text, ends in self.traces:
             points = [self.plot.view_box.mapFromView(QtCore.QPointF(*point)) for point in ends]
-            color = self.plot.owner.state.grain_colors[grain]
+            color = "#17212b" if grain is None else self.plot.owner.state.grain_colors[grain]
             ink = QtGui.QColor(color)
             ink.setAlpha(165)
             pen = pg.mkPen(ink, width=1.4, style=QtCore.Qt.PenStyle.DashLine)
             pen.setCosmetic(False)
-            pen.setDashOffset(3 * grain)
+            if grain is None:
+                pen.setStyle(QtCore.Qt.PenStyle.DotLine)
+            else:
+                pen.setDashOffset(3 * grain)
             painter.setPen(pen)
             painter.drawLine(*points)
             rect = self._label_rect(points[::-1] if grain else points, text, metrics, occupied)

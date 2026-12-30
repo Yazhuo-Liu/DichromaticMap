@@ -500,6 +500,53 @@ margin:0 0 8px}
 flex:1;
 font-size:10px;
 padding:7px 2px}
+.gb-fields{
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:10px;
+margin:7px 0}
+.gb-fields label{
+min-width:0}
+.gb-fields input,.gb-fields select{
+display:block;
+margin-top:5px;
+width:100%;
+min-width:0}
+#gb-index,#gb-period-detail{
+max-height:none;
+overflow-wrap:anywhere}
+#gb-message{
+color:#385e89}
+#gb-curve{
+display:block;
+width:100%;
+height:186px;
+background:#fff;
+cursor:crosshair}
+.curve-legend{
+display:flex;
+flex-wrap:wrap;
+justify-content:space-between;
+align-items:center;
+gap:6px;
+color:#374964;
+font-size:11px;
+margin-top:7px}
+.curve-legend label,.curve-legend span{
+display:flex;
+gap:4px;
+align-items:center}
+.curve-legend i{
+width:15px;
+border-top:2px dashed #697589}
+#gb-key-d2{
+border-top-style:dotted}
+#gb-key-e{
+border-top:2px solid #007261}
+#gb-curve-csv{
+flex:2}
+#gb-pan{
+width:100%}
 #guide-panel .stacked:first-child{
 justify-content:flex-start}
 .guide-families{

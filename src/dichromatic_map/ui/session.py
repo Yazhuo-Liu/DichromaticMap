@@ -128,6 +128,7 @@ class SessionController:
             tuple(frozenset(layers) for layers in state.visible_grain_layers),
             tuple(state.grain_colors), tuple(state.layer_symbols), tuple(state.layer_size_scales),
             state.axial_repeat, state.show_reference_axes, state.near_enabled, deepcopy(state.guides),
+            state.gb_max_index, state.gb_max_length, state.gb_tolerance,
             self.owner._region_states(),
             # Manual moves are user inputs. The committed angle in the full
             # geometry signature may still catch up with an already queued
@@ -243,7 +244,7 @@ class SessionController:
         owner._sync_view_scale_control()
         plot._update_marker_sizes()
         plot._update_common_cell()
-        plot._draw_boundary()
+        plot._draw_boundary(reference=True)
         plot._draw_vector()
         plot._draw_manual_cell()
         owner._set_mode("idle" if state.interaction_mode == "translate" else state.interaction_mode)

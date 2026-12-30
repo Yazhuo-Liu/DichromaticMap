@@ -40,6 +40,13 @@ def _unoriented(indices):
     return tuple(i // divisor for i in values)
 
 
+def family_planes(axis, seed):
+    """All distinct unoriented members of a cubic family in a zone."""
+    z = np.asarray(axis, dtype=np.int64)
+    normals = {_unoriented(rotation @ seed) for rotation in PROPER_CUBIC_ROTATIONS}
+    return [h for h in sorted(normals) if z @ h == 0]
+
+
 def zone_traces(axis) -> tuple[ZoneTrace, ...]:
     """Distinct traces of the four guide families for a cubic zone axis."""
     return _zone_traces(parse_axis(axis))
@@ -53,10 +60,8 @@ def _zone_traces(axis):
         seed = np.array(list(family), dtype=np.int64)
         # Opposite normals describe the same unoriented plane. After the
         # zone-law test each such normal defines one distinct in-plane line.
-        normals = {_unoriented(rotation @ seed) for rotation in PROPER_CUBIC_ROTATIONS}
-        for hkl in sorted(normals):
-            if z @ hkl == 0:
-                traces.append(ZoneTrace(family, hkl, _unoriented(np.cross(z, hkl))))
+        for hkl in family_planes(z, seed):
+            traces.append(ZoneTrace(family, hkl, _unoriented(np.cross(z, hkl))))
     return tuple(traces)
 
 
@@ -71,14 +76,9 @@ def crystal_guides(crystal: Bicrystal, angle_deg, deformations):
     normal follows F^{-T} R n. The polar rotation alone would omit shear.
     Grain translations and positive lattice scales do not change direction.
     """
-    gradients = np.asarray(deformations, dtype=float)
-    if (not np.isfinite(angle_deg) or gradients.shape != (2, 2, 2)
-            or not np.all(np.isfinite(gradients)) or np.any(np.linalg.det(gradients) <= 0)):
-        raise ValueError("Guides require a finite angle and two orientation-preserving deformations")
     guides = []
-    for grain, geometry in enumerate(crystal.geometries):
-        phi = (1 if grain == 0 else -1) * angle_deg / 2
-        transform = gradients[grain] @ rotation_matrix_2d(phi) @ geometry.frame[:, :2].T
+    for grain, transform in enumerate(trace_transforms(crystal, angle_deg, deformations)):
+        geometry = crystal.geometries[grain]
         for trace in zone_traces(geometry.axis):
             vector = transform @ trace.uvw
             guides.append(dict(
@@ -86,3 +86,15 @@ def crystal_guides(crystal: Bicrystal, angle_deg, deformations):
                 direction=f"[{_indices(trace.uvw)}]", vector=(vector / np.linalg.norm(vector)).tolist(),
             ))
     return guides
+
+
+def trace_transforms(crystal, angle_deg, deformations):
+    """Cubic to analysis maps for direct vectors in each material zone."""
+    gradients = np.asarray(deformations, dtype=float)
+    if (not np.isfinite(angle_deg) or gradients.shape != (2, 2, 2)
+            or not np.all(np.isfinite(gradients)) or np.any(np.linalg.det(gradients) <= 0)):
+        raise ValueError("Traces require a finite angle and two orientation-preserving deformations")
+    return tuple(
+        gradients[g] @ rotation_matrix_2d(sign * angle_deg / 2) @ geometry.frame[:, :2].T
+        for g, (geometry, sign) in enumerate(zip(crystal.geometries, (1, -1)))
+    )

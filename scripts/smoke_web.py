@@ -55,6 +55,29 @@ assert "[" in vector["vectors"]["G1"]["in_plane"]["current_formatted"]
 local = call("render", lattice="FCC", axis="110", angle=22,
              width=12, height=9, center=[0, 0], local_matching=True, local_distance=0.1)
 assert local["local"]
+gb = dict(lattice="FCC", axis="110", angle=22, deformations=[[[1, 0], [0, 1]]] * 2)
+options = call("boundary_options", **gb, mode="families", family1="{111}", family2="{331}")
+assert len(options) == 4 and abs(options[0]["gap"] - .001713674) < 1e-9
+indexed = call("index_boundary", **gb, boundary=[[0, 0], options[0]["middle"]], max_index=3)
+assert [g["candidates"][0]["plane"] for g in indexed["grains"]] == ["(1 −1 1)", "(3 −3 1)"]
+plane = call("boundary_options", **gb, mode="plane", grain=0, plane="1 -1 1")[0]
+np.testing.assert_allclose(plane["middle"], options[0]["vectors"][0])
+inclined = call("boundary_options", **gb, mode="inclination", inclination=30)[0]
+np.testing.assert_allclose(inclined["middle"], [np.sqrt(3)/2, .5])
+period = call("recurrence", **gb, boundary=[[0, 0], options[0]["middle"]])
+match = period["matches"][0]
+assert abs(match["length"] - 6.14406918065) < 1e-9 and abs(match["error"] - .020345030486) < 1e-9
+assert match["k1"] == [-5, -5] and match["k2"] == [-2, -6]
+np.testing.assert_array_equal(period["error"], np.maximum(period["d1"], period["d2"]))
+assert min(abs(x - match["length"]) for x in period["lengths"]) < 1e-12
+assert len(period["csv"].splitlines()) == 1 + len(period["matches"])
+try:
+    call("recurrence", **gb, boundary=[[0, 0], [1, 0]],
+         grain_displacements=[[{"bounds": [0, 1, 0, 1], "delta": [.2, 0]}], []])
+except ValueError as error:
+    assert "regional" in str(error)
+else:
+    raise AssertionError("Regionally translated samples cannot use the bulk GB analysis")
 deformations = [[[1.013, 0], [0, 1]], [[0.987, 0], [0, 1]]]
 strained_render = call("render", lattice="FCC", axis="110", angle=22,
                        width=12, height=9, center=[0, 0],
@@ -86,7 +109,8 @@ browser_state = {
     "mode": "idle", "display_rotation": 0, "reference_axes": True,
     "colors": ["#468ec6", "#ef643f"], "symbols": info["symbols"],
     "sizes": [1, 1], "visible_layers": visible, "boundary": [],
-    "atoms": [], "manual": [], "manual_local_cutoff": None,
+    "gb_max_index": 17, "atoms": [], "manual": [], "manual_local_cutoff": None,
+    "gb_max_length": 23.5, "gb_tolerance": 0,
     "axial_repeat": 0, "near_enabled": False,
     "near_cell": None,
     "deformations": [[[1, 0], [0, 1]], [[1, 0], [0, 1]]],
@@ -102,6 +126,8 @@ encoded = call("save_session", state=browser_state, settings=settings,
 loaded = call("load_session", bytes=encoded)
 assert loaded["state"]["parameters"]["axis"] == "110"
 assert loaded["settings"]["local_distance"] == 0.1
+assert loaded["state"]["gb_max_index"] == 17
+assert loaded["state"]["gb_max_length"] == 23.5 and loaded["state"]["gb_tolerance"] == 0
 manual_state = dict(browser_state)
 manual_state["manual"] = [
     {"position": point, "layer": 0, "source": "CSL",

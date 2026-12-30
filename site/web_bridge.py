@@ -13,6 +13,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import numpy as np
 
 from dichromatic_map.appearance import default_layer_symbols
+from dichromatic_map.boundary import boundary_options, index_boundary
+from dichromatic_map.recurrence import recurrence, recurrence_csv
 from dichromatic_map.cells import StrainedCell, checked_integer_array, count_cell_atoms
 from dichromatic_map.completion import cell_completion_candidates
 from dichromatic_map.crystal import (
@@ -254,6 +256,34 @@ def web_render(serialized):
     return result
 
 
+def _boundary_options(request):
+    return boundary_options(
+        _crystal(request), float(request["angle"]), _array(request["deformations"]),
+        request["mode"], grain=request.get("grain", 0), plane=request.get("plane", "0 0 1"),
+        inclination=request.get("inclination", 0.0),
+        family1=request.get("family1", "111"), family2=request.get("family2", "331"),
+    )
+
+
+def _index_boundary(request):
+    return index_boundary(
+        _crystal(request), float(request["angle"]), _array(request["deformations"]),
+        _array(request["boundary"]), max_index=request.get("max_index", 12),
+    )
+
+
+def _recurrence(request):
+    histories = normalize_grain_displacements(request.get("grain_displacements"))
+    if any(move["bounds"] is not None for history in histories for move in history):
+        raise ValueError("Undo regional moves before analyzing GB periodicity.")
+    result = recurrence(
+        _crystal(request), request["angle"], _array(request["deformations"]),
+        request["boundary"], request.get("max_length", 150.), request.get("tolerance", .1),
+    )
+    result["csv"] = recurrence_csv(result)
+    return result
+
+
 def _count(request):
     polygons = _array(request["polygons"])
     crystal = _crystal(request)
@@ -385,6 +415,9 @@ def _state_from_browser(raw):
     state.display_rotation_deg = float(raw.get("display_rotation", 0))
     state.show_reference_axes = bool(raw.get("reference_axes", True))
     state.guides = raw.get("guides", state.guides)
+    state.gb_max_index = raw.get("gb_max_index", state.gb_max_index)
+    state.gb_max_length = raw.get("gb_max_length", state.gb_max_length)
+    state.gb_tolerance = raw.get("gb_tolerance", state.gb_tolerance)
     state.grain_colors = list(raw["colors"])
     state.layer_symbols = list(raw["symbols"])
     state.layer_size_scales = list(raw["sizes"])
@@ -453,6 +486,8 @@ def _load_session(request):
 
 _ACTIONS = {
     "metadata": _metadata, "render": _render,
+    "boundary_options": _boundary_options, "index_boundary": _index_boundary,
+    "recurrence": _recurrence,
     "count": _count, "complete": _complete, "fit_selected": _fit_selected,
     "vector": _vector, "save_session": _save_session, "load_session": _load_session,
 }
