@@ -38,6 +38,7 @@ let analysisGeneration = 0;
 let geometryGeneration = 0;
 const analysisRequests = new Map();
 let gbPreview, gbIndex, gbPeriod;
+const experiments = [];
 let vectorReading;
 let vectorPending;
 let renderTimer;
@@ -828,6 +829,7 @@ function draw() {
   ctx.clip();
   const guides = [...guideLines(), ...boundaryTraces()];
   drawGuideLines(ctx, guides);
+  for (const panel of experiments) panel.underlay?.(ctx);
   drawAtoms(ctx);
   drawGuideLabels(ctx, guides, r);
   if (state.showCell) {
@@ -845,6 +847,7 @@ function draw() {
     });
   }
   if (state.boundary.length) drawBoundary(ctx);
+  for (const panel of experiments) panel.draw(ctx);
   if (state.translationCorners.length === 2 || (state.translationCorners.length === 1 && translationPreview)) {
     const [xmin, xmax, ymin, ymax] = translationBounds(translationPreview ? [state.translationCorners[0], translationPreview] : state.translationCorners);
     drawPolygon(ctx, [[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]], "#b7791f", [5, 3], "#fbbf241f");
@@ -1957,6 +1960,7 @@ async function importSession(file) {
     state.boundary = raw.selected_points; state.gbMaxIndex = raw.gb_max_index ?? 12;
     state.gbMaxLength = raw.gb_max_length ?? 150; state.gbTolerance = raw.gb_tolerance ?? .1;
     gbPeriod = null;
+    for (const panel of experiments) panel.clear();
     clearBoundaryPreview(); gbIndex = null;
     state.atoms = raw.selected_atoms.map(a => ({position:a.position, grain:a.grain_index, layer:a.layer, half_indices:a.half_indices}));
     const vertices = list => (list || []).map(v => ({position:v.position, layer:v.layer, source:v.source, endpoints:v.grain_positions,
@@ -2295,6 +2299,7 @@ function updatePeriodicity() {
   $("gb-matches").classList.toggle("hidden", count === 0);
   $("gb-curve-panel").classList.toggle("hidden", !gbPeriod?.plot);
   $("gb-period-status").textContent = blocked || gbPeriod?.fitHint || gbPeriod?.message || "Ready to analyze the current GB.";
+  for (const panel of experiments) panel.update();
 }
 async function analyzePeriodicity() {
   if ($("gb-analyze").disabled) return;
@@ -2330,6 +2335,7 @@ function selectPeriodMatch() {
   gbPeriod.fitHint = "";
   $("gb-period-status").textContent = gbPeriod.message;
   if (!gbPeriod.plot.inRange(m.length)) gbPeriod.plot.focus(m.length);
+  for (const panel of experiments) panel.update();
   const fmt = x => x.toPrecision(6);
   const signed = x => (x > 0 ? "+" : "") + fmt(x);
   $("gb-period-detail").textContent = [
@@ -2403,7 +2409,8 @@ function drawPeriodPlot() {
   $("gb-key-d1").style.borderColor = state.colors[0];
   $("gb-key-d2").style.borderColor = state.colors[1];
   plot.draw($("gb-curve"), state.colors, Number($("gb-match").value), devicePixelRatio || 1,
-    {d1:$("gb-show-d1").checked, d2:$("gb-show-d2").checked, error:$("gb-show-e").checked});
+    {d1:$("gb-show-d1").checked, d2:$("gb-show-d2").checked, error:$("gb-show-e").checked,
+     markers:experiments.flatMap(panel => panel.returnMarkers?.() || [])});
   $("gb-focus").disabled = !plot.result.matches.length;
   $("gb-zoom-in").disabled = plot.span <= plot.minimumSpan;
   $("gb-zoom-out").disabled = $("gb-reset").disabled = plot.span === plot.maximum;
@@ -2782,6 +2789,10 @@ document.addEventListener("keydown", event => {
   else if (key === "2") regionPreset([false,true,true,false]);
   else if (key === "escape") { clearTranslationSelection(); state.mode = "idle"; updateSummary(); }
 });
-window.addEventListener("resize", () => { if (metadata) renderRequest(); drawPeriodPlot(); });
+window.addEventListener("resize", () => {
+  if (metadata) renderRequest();
+  drawPeriodPlot();
+  for (const panel of experiments) panel.plot();
+});
 
 loadMetadata().catch(fail);

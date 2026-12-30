@@ -13,6 +13,9 @@ from ._qt import QtCore, QtGui, QtWidgets, pg
 from .markers import marker_icon
 from .boundary import BoundaryPanel
 from .recurrence import RecurrencePanel
+from .registry import RegistryPanel
+from .primary import PrimaryPanel
+from .secondary import SecondaryPanel
 from ..appearance import (
     DEFAULT_GRAIN_COLORS,
     MAX_LAYER_SIZE_SCALE,
@@ -556,6 +559,20 @@ class ControlDock:
         self.gb_periodicity_section.content_layout.addWidget(self.gb_periodicity)
         interaction_layout.addWidget(self.gb_periodicity_section, 5, 0, 1, 2)
 
+        self.experimental_section = CollapsibleSection("EXPERIMENTAL", expanded=False)
+        self.registry_section = CollapsibleSection("B · Local registry")
+        self.registry = RegistryPanel(self.owner)
+        self.registry_section.content_layout.addWidget(self.registry)
+        self.experimental_section.content_layout.addWidget(self.registry_section)
+        self.primary_section = CollapsibleSection("C1 · Primary", expanded=False)
+        self.primary = PrimaryPanel(self.owner)
+        self.primary_section.content_layout.addWidget(self.primary)
+        self.experimental_section.content_layout.addWidget(self.primary_section)
+        self.secondary_section = CollapsibleSection("C2 · Secondary", expanded=False)
+        self.secondary = SecondaryPanel(self.owner)
+        self.secondary_section.content_layout.addWidget(self.secondary)
+        self.experimental_section.content_layout.addWidget(self.secondary_section)
+
         interaction_layout.removeWidget(self.center_button)
         display_layout.addWidget(self.center_button, 3, 0, 1, 2)
         display_layout.removeWidget(self.cell_check)
@@ -852,6 +869,8 @@ class ControlDock:
         self.translation_dy_spin.valueChanged.connect(self.owner._on_translation_components_changed)
         layout.addWidget(self.translation_section)
         self.owner._sync_translation_controls()
+
+        layout.addWidget(self.experimental_section)
 
         self.status_label = QtWidgets.QLabel()
         self.status_label.setObjectName("statusCard")

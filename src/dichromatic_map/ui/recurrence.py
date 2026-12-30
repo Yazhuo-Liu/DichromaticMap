@@ -11,6 +11,8 @@ from ..recurrence import recurrence, recurrence_csv, recurrence_curve_csv
 
 
 class RecurrencePanel(QtWidgets.QWidget):
+    reference_changed = QtCore.Signal()
+
     def __init__(self, owner):
         super().__init__()
         self.owner = owner
@@ -158,6 +160,11 @@ class RecurrencePanel(QtWidgets.QWidget):
             ))
             self.details.setPlainText("\n".join(lines))
         self._update_vectors()
+        self.reference_changed.emit()
+
+    def selected_match(self):
+        index = self.matches.currentIndex()
+        return self.result["matches"][index] if index >= 0 else None
 
     def _points(self):
         start = self.owner.state.selected_points[0]

@@ -15,6 +15,9 @@ import numpy as np
 from dichromatic_map.appearance import default_layer_symbols
 from dichromatic_map.boundary import boundary_options, index_boundary
 from dichromatic_map.recurrence import recurrence, recurrence_csv
+from dichromatic_map.registry import registry, registry_csv
+from dichromatic_map.primary import primary, primary_csv
+from dichromatic_map.secondary import secondary, secondary_csv
 from dichromatic_map.cells import StrainedCell, checked_integer_array, count_cell_atoms
 from dichromatic_map.completion import cell_completion_candidates
 from dichromatic_map.crystal import (
@@ -284,6 +287,40 @@ def _recurrence(request):
     return result
 
 
+def _registry(request):
+    result = registry(
+        _crystal(request), request["angle"], _array(request["deformations"]), request["boundary"],
+        translations=request.get("translations"), grain_displacements=request.get("grain_displacements"),
+        start=request.get("start", 0.), length=request.get("length", 30.),
+        width=request.get("width", 1.), cutoff=request.get("cutoff", .5),
+        layer=request.get("layer"), mode=request.get("mode", "mutual"),
+        reference=request.get("reference"),
+    )
+    result["csv"] = registry_csv(result)
+    return result
+
+
+def _primary(request):
+    result = primary(
+        _crystal(request), request["angle"], _array(request["deformations"]), request["boundary"],
+        request.get("reference"), family=request.get("family", "111"), anchor=request.get("anchor", 0),
+        translations=request.get("translations"), grain_displacements=request.get("grain_displacements"),
+    )
+    result["csv"] = primary_csv(result)
+    return result
+
+
+def _secondary(request):
+    result = secondary(
+        _crystal(request), request["angle"], _array(request["deformations"]), request["boundary"],
+        request.get("reference"), anchor=request.get("anchor", 0), mode=request.get("mode", "relative"),
+        phase0=request.get("phase0", 0.), max_length=request.get("max_length", 150.),
+        grain_displacements=request.get("grain_displacements"),
+    )
+    result["csv"] = secondary_csv(result)
+    return result
+
+
 def _count(request):
     polygons = _array(request["polygons"])
     crystal = _crystal(request)
@@ -488,6 +525,9 @@ _ACTIONS = {
     "metadata": _metadata, "render": _render,
     "boundary_options": _boundary_options, "index_boundary": _index_boundary,
     "recurrence": _recurrence,
+    "registry": _registry,
+    "primary": _primary,
+    "secondary": _secondary,
     "count": _count, "complete": _complete, "fit_selected": _fit_selected,
     "vector": _vector, "save_session": _save_session, "load_session": _load_session,
 }

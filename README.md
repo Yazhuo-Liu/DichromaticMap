@@ -171,6 +171,14 @@ same-layer exact coincidences.
    same-layer translations. Select a return to inspect its residuals and the
    original crystal directions. Click a marked minimum on **E(L)** to select
    it. Export the accepted list and the full distance curves separately to CSV.
+   Open **Experimental → Local registry** to compare actual equal-height
+   lattice sites in a fixed strip, inspect unmatched sites and export signed
+   disregistry. Experimental results are transient and leave the lattice intact.
+   **C1 · Primary** uses a selected return to compare occupied plane intervals,
+   actual GB crossings and candidate decompositions of the reference closure.
+   **C2 · Secondary** compares fixed-layer and equal-height reference translations.
+   Inspect the projected phase drift and its predicted spacing on E(L).
+   See the [experimental analysis guide](docs/en/README.md#gui-experimental).
 7. **Select and count a cell.** Expand **MANUAL COMMON CELL**, click
    **Pick 4 CSL vertices** (`M`), and select four gold sites of one layer in
    clockwise or counterclockwise order around a convex cell. Use **Undo

@@ -11,6 +11,9 @@ def run_core_contracts(bridge=None):
     from dichromatic_map.guides import crystal_guides
     from dichromatic_map.boundary import boundary_options, index_boundary
     from dichromatic_map.recurrence import recurrence
+    from dichromatic_map.registry import registry
+    from dichromatic_map.primary import primary
+    from dichromatic_map.secondary import secondary
 
     # In the [110] frame e_x = [-1 1 0]/sqrt(2), e_y = [0 0 1].
     # The two {111} traces have slopes ±sqrt(2). A simple xy shear
@@ -40,6 +43,35 @@ def run_core_contracts(bridge=None):
     assert abs(row["error"] - .020345030486) < 1e-10
     assert row["step1"] == "5 × a₁/2 [−1 1 2]" and row["step2"] == "2 × a₂/2 [−1 1 6]"
     assert np.allclose(scan["error"], np.maximum(scan["d1"], scan["d2"]), atol=1e-12, rtol=0)
+
+    # A quarter-spacing rigid shift in a finite SC strip must leave the
+    # final G1 atom unmatched, with no pairing to a site outside the strip.
+    square = crystal.bicrystal("SC", "100")
+    for mode in ("mutual", "directed", "ordered"):
+        strip = registry(square, 0., gradients, [[0., 0.], [1., 0.]], length=4,
+                         width=.05, translations=[[0., 0.], [.25, 0.]], mode=mode)
+        assert len(strip["pairs"]) == 4 and len(strip["unmatched"]) == 1
+        assert all(abs(r["dt"] + .25) < 1e-12 and r["dz"] == 0 for r in strip["pairs"])
+    anchored = registry(pair, 22., gradients, line, reference=row)
+    assert np.allclose(anchored["reference_delta"], [row["parallel"], row["normal"]])
+    assert np.linalg.norm(anchored["reference_delta"]) <= 2 * row["error"] + 1e-12
+
+    budget = primary(pair, 22., gradients, line, row)
+    assert [p["counts"] for p in budget["planes"]] == [[-10, -8], [0, 4]]
+    assert [p["intersections"] for p in budget["planes"]] == [[10, 7], [0, 3]]
+    assert budget["closure"] == [1.5, -1.5, 1.]
+    for sol in budget["solutions"]:
+        total = sum(np.array(i["half"])*i["count"] for i in sol["terms"])
+        assert np.array_equal(total, [3, -3, 2])
+
+    projected = secondary(pair, 22., gradients, line, row)
+    fixed = secondary(pair, 22., gradients, line, row, mode="strict")
+    assert projected["factor"] == 20 and projected["witness"] == ["3/2", "1/2"]
+    assert abs(projected["spacing"] - 46.38670506239) < 1e-9
+    assert abs(projected["height"] - np.sqrt(2)/4) < 1e-12
+    assert fixed["factor"] == 10 and fixed["spacing"] == 2*projected["spacing"]
+    exact = recurrence(square, 0., gradients, [[0., 0.], [1., 0.]], 5, 0)["matches"][0]
+    assert secondary(square, 0., gradients, [[0., 0.], [1., 0.]], exact)["spacing"] is None
 
     def grain(points):
         return crystal.ProjectedGrain(

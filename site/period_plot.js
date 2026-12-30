@@ -51,7 +51,8 @@ class PeriodPlot {
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
     c.font = "11px Arial";
     const left = 38, right = width - 23;
-    const top = 12, bottom = height - 37;
+    const markers = (show.markers || []).filter(m => this.inRange(m.length));
+    const top = markers.length ? 30 : 12, bottom = height - 37;
     const {lengths, d1, d2, error, matches} = this.result;
     const end = this.start + this.span;
     const first = Math.max(0, lengths.findIndex(l => l >= this.start) - 1);
@@ -99,6 +100,18 @@ class PeriodPlot {
     c.globalAlpha = 1;
     line(left,Y(this.tolerance),right,Y(this.tolerance),gray,1.5,[5,4]);
     c.restore();
+    const labels = [[],[]];
+    for (const {length,label} of markers) {
+      const x = X(length), color = label === "λ" ? "#963e0d" : "#77289e";
+      line(x,top,x,bottom,"#ffffffae",3);
+      line(x,top,x,bottom,color,1.6,[5,3]);
+      // Neighboring periods can project to one pixel at overview scale.
+      const row = labels.findIndex(xs => xs.every(previous => Math.abs(x-previous) >= 22));
+      if (row !== -1) {
+        labels[row].push(x);
+        c.fillStyle = color; c.fillText(label,x,11+row*12);
+      }
+    }
     c.setLineDash([]);
     this.points = matches.map(match => [X(match.length), Y(match.error)]);
     const dot = (index, size, color) => {

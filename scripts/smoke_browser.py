@@ -966,6 +966,110 @@ def check_boundary(page, output):
     return result["summary"]
 
 
+def check_registry(page, output):
+    original = page.evaluate("sessionState()")
+    page.locator("#experimental > summary").click()
+    page.locator("#registry > summary").click()
+    page.locator("#registry-length").fill("10")
+    page.locator("#registry-mode").select_option("ordered")
+    page.locator("#registry-layer").select_option("1")
+    page.locator("#registry-reference").check()
+    page.locator("#registry-run").click()
+    page.wait_for_function("!!registryPanel.current()")
+    result = page.evaluate("registryPanel.current()")
+    assert result["pairs"] and result["unmatched"]
+    assert all(pair["layer"] == pair["layer2"] == 1 for pair in result["pairs"])
+    assert abs(result["reference_delta"][0] + .04068964600648) < 1e-9
+    page.locator("#registry-fit").click()
+    page.evaluate("async () => {await waitForCurrentRender(); draw();}")
+    assert page.evaluate("registryPanel.current().band.every(inView)")
+    page.locator("#registry-unwrap").check()
+    point = page.evaluate("registryPanel.points.find(p => p.index === 1)")
+    page.locator("#registry-plot").click(position={"x":point["x"], "y":point["y"]})
+    assert page.locator("#registry-pair").input_value() == "1"
+    assert result["pairs"][1]["id1"] in page.locator("#registry-detail").inner_text()
+    page.screenshot(path=str(output / "registry.png"))
+    with page.expect_download() as exported:
+        page.locator("#registry-csv").click()
+    path = output / "registry.csv"
+    exported.value.save_as(path)
+    assert path.read_text().splitlines() == result["csv"].splitlines()
+    assert page.evaluate("sessionState()") == original
+    page.locator("#gb-match").select_option("1")
+    assert page.locator("#registry-csv").is_disabled()
+    page.locator("#gb-match").select_option("0")
+    page.locator("#registry > summary").click()
+    page.locator("#experimental > summary").click()
+
+
+def check_primary(page, output):
+    original = page.evaluate("sessionState()")
+    page.locator("#experimental > summary").click()
+    page.locator("#primary > summary").click()
+    page.locator("#primary-run").click()
+    page.wait_for_function("!!primaryPanel.current()")
+    result = page.evaluate("primaryPanel.current()")
+    assert result["closure"] == [1.5, -1.5, 1.]
+    assert result["planes"][1]["counts"] == [0, 4]
+    assert result["planes"][1]["intersections"] == [0, 3]
+    page.locator("#primary-plane").select_option("off")
+    assert page.evaluate("!primaryPanel.job.lines.length")
+    page.locator("#primary-plane").select_option("all")
+    assert page.evaluate("primaryPanel.job.lines.filter(l => l.extra && l.hit).length === 6")
+    page.locator("#primary-fit").click()
+    page.evaluate("async () => {await waitForCurrentRender(); draw();}")
+    page.locator("#primary-solution").select_option(str(len(result["solutions"])-1))
+    assert page.locator("#primary-detail").text_content() == result["solutions"][-1]["detail"]
+    page.screenshot(path=str(output / "primary.png"))
+    with page.expect_download() as exported:
+        page.locator("#primary-csv").click()
+    path = output / "primary.csv"
+    exported.value.save_as(path)
+    assert path.read_text().splitlines() == result["csv"].splitlines()
+    assert page.evaluate("sessionState()") == original
+    page.locator("#primary-anchor").select_option("1")
+    assert page.locator("#primary-csv").is_disabled()
+    page.locator("#primary > summary").click()
+    page.locator("#experimental > summary").click()
+
+
+def check_secondary(page, output):
+    original = page.evaluate("sessionState()")
+    page.locator("#experimental > summary").click()
+    page.locator("#secondary > summary").click()
+    page.locator("#secondary-phase0").fill("0.25")
+    page.locator("#secondary-run").click()
+    page.wait_for_function("!!secondaryPanel.current()")
+    result = page.evaluate("secondaryPanel.current()")
+    assert abs(result["spacing"] - 46.3867050624) < 1e-8 and result["phase"][0]["cycles"] == .25
+    assert "nm" in page.locator("#secondary-spacing").text_content()
+    plot = page.locator("#secondary-plot")
+    plot.click(position={"x":130, "y":80})
+    i = int(page.locator("#secondary-sample").input_value())
+    assert 0 < i < len(result["phase"])-1
+    page.screenshot(path=str(output / "secondary.png"))
+    page.locator("#secondary-view").click()
+    assert page.evaluate("secondaryPanel.returnMarkers().map(m => m.label)") == ["λ", "Λ", "2Λ", "3Λ"]
+    before = page.locator("#gb-curve").evaluate("c => c.toDataURL()")
+    page.screenshot(path=str(output / "secondary-markers.png"))
+    page.locator("#secondary-markers").uncheck()
+    assert page.locator("#gb-curve").evaluate("c => c.toDataURL()") != before
+    page.locator("#secondary-markers").check()
+    with page.expect_download() as exported:
+        page.locator("#secondary-csv").click()
+    path = output / "secondary.csv"
+    exported.value.save_as(path)
+    assert path.read_text().splitlines() == result["csv"].splitlines()
+    page.locator("#secondary-mode").select_option("strict")
+    assert page.evaluate("!secondaryPanel.returnMarkers().length")
+    page.locator("#secondary-run").click()
+    page.wait_for_function("!!secondaryPanel.current()")
+    assert abs(page.evaluate("secondaryPanel.current().spacing") - 2*result["spacing"]) < 1e-8
+    assert page.evaluate("sessionState()") == original
+    page.locator("#secondary > summary").click()
+    page.locator("#experimental > summary").click()
+
+
 def check_periodicity(page, output):
     page.locator("#gb-periodicity > summary").click()
     original = page.evaluate("sessionState()")
@@ -1007,7 +1111,11 @@ def check_periodicity(page, output):
     exported.value.save_as(path)
     assert path.read_text().splitlines() == page.evaluate("gbPeriod.result.csv").splitlines()
     page.screenshot(path=str(output / "gb-periodicity.png"))
+    check_registry(page, output)
+    check_primary(page, output)
+    check_secondary(page, output)
     page.locator("#gb-tolerance").fill("0")
+    assert page.locator("#secondary-csv").is_disabled()
     assert page.locator("#gb-csv").is_disabled() and page.evaluate("!gbPeriod")
     page.locator("#gb-analyze").click()
     page.wait_for_function("gbPeriod?.result?.matches?.length === 0")

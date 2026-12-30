@@ -71,6 +71,46 @@ assert match["k1"] == [-5, -5] and match["k2"] == [-2, -6]
 np.testing.assert_array_equal(period["error"], np.maximum(period["d1"], period["d2"]))
 assert min(abs(x - match["length"]) for x in period["lengths"]) < 1e-12
 assert len(period["csv"].splitlines()) == 1 + len(period["matches"])
+strip = call("registry", **gb, boundary=[[0, 0], options[0]["middle"]],
+             mode="ordered", length=10., layer=1, reference=match)
+assert strip["pairs"] and strip["unmatched"] and strip["layer_pairs"] == [[1, 1]]
+assert len(strip["csv"].splitlines()) == 1 + len(strip["pairs"]) + len(strip["unmatched"])
+np.testing.assert_allclose(strip["reference_delta"], [match["parallel"], match["normal"]])
+for pair in strip["pairs"]:
+    raw = np.subtract(pair["p1"], pair["p2"])
+    np.testing.assert_allclose([pair["dt"], pair["dn"]], [raw @ strip["tangent"], raw @ strip["normal"]])
+    assert pair["dz"] == 0
+for mode in ("mutual", "directed"):
+    sample = call("registry", lattice="BCC", axis="100", angle=0, deformations=gb["deformations"],
+                  boundary=[[0, 0], [1, 0]], mode=mode, length=4., translations=[[.2, 0], [0, 0]])
+    assert sample["pairs"] and all(abs(pair["dt"] - .2) < 1e-10 for pair in sample["pairs"])
+for anchor in (0, 1):
+    primary = call("primary", **gb, boundary=[[0, 0], options[0]["middle"]], family="111",
+                   anchor=anchor, reference=match)
+    assert [plane["counts"] for plane in primary["planes"]] == [[-10, -8], [0, 4]]
+    assert [plane["intersections"] for plane in primary["planes"]] == [[10, 7], [0, 3]]
+    np.testing.assert_allclose(primary["closure"], [1.5, -1.5, 1.])
+    assert primary["solutions"] and "frank_bilby" in primary["csv"]
+    for decomposition in primary["solutions"]:
+        total = sum(np.array(term["half"])*term["count"] for term in decomposition["terms"])
+        np.testing.assert_allclose(total/2, primary["closure"])
+different = dict(lattice="BCC", axis="100", lattice2="SC", axis2="100", ratio=1.,
+                 angle=0., deformations=gb["deformations"], boundary=[[0, 0], [1, 0]])
+shared = call("recurrence", **different, max_length=2., tolerance=0.)["matches"][0]
+counts = call("primary", **different, family="100", reference=shared)
+assert [2, 1] in [p["counts"] for p in counts["planes"]]
+assert counts["closure"] is None and not counts["solutions"]
+flat = call("secondary", **different, reference=shared)
+assert flat["spacing"] is None and flat["rate"] == 0
+for mode, factor in (("strict", 10), ("relative", 20)):
+    model = call("secondary", **gb, boundary=[[0, 0], options[0]["middle"]], reference=match,
+                 phase0=-.25, mode=mode, max_length=140.)
+    assert model["counts"] == [5, 2] and model["factor"] == factor
+    np.testing.assert_allclose(model["b"], match["s1"]/factor)
+    np.testing.assert_allclose(model["spacing"], 1/abs(factor*(1/match["s1"] - 1/match["s2"])))
+    assert model["phase"][-1]["s"] == 140. and model["phase"][0]["cycles"] == -.25
+    assert all(-.5 <= row["wrapped"]/model["b"] < .5 for row in model["phase"])
+    assert len(model["csv"].splitlines()) == 1 + len(model["phase"])
 try:
     call("recurrence", **gb, boundary=[[0, 0], [1, 0]],
          grain_displacements=[[{"bounds": [0, 1, 0, 1], "delta": [.2, 0]}], []])

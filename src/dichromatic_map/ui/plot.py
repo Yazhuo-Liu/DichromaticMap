@@ -22,6 +22,8 @@ from . import (
 )
 from .reference_axes import GrainReferenceAxes
 from .guides import CrystalGuides
+from .registry_plot import RegistryOverlay
+from .primary import PrimaryOverlay
 from .markers import LayerLegendSample, grain_edge_color, marker_symbol
 from ..crystal import (
     layer_name, rotation_matrix_2d,
@@ -232,6 +234,8 @@ class PatternPlot:
             self.plot_item.addItem(item)
 
         self.guide_item = CrystalGuides(self)
+        self.registry_overlay = RegistryOverlay(self)
+        self.primary_overlay = PrimaryOverlay(self)
         self.reference_axes_item = GrainReferenceAxes(self.view_box)
 
         self.legend = self.plot_item.addLegend(offset=(14, 14), colCount=3, sampleType=LayerLegendSample)

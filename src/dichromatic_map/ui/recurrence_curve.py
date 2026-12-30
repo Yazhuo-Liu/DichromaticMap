@@ -10,6 +10,7 @@ class RecurrenceCurve(QtWidgets.QWidget):
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
+        self.markers = []
         self.lengths = np.empty(0)
         self.errors = np.empty(0)
         layout = QtWidgets.QVBoxLayout(self)
@@ -42,6 +43,7 @@ class RecurrenceCurve(QtWidgets.QWidget):
             legend.addWidget(check)
         self.set_colors()
         self.graph.getViewBox().sigXRangeChanged.connect(self._update_opacity)
+        self.graph.getViewBox().sigXRangeChanged.connect(self._layout_markers)
         self.checks["error"].toggled.connect(self._update_opacity)
         self.threshold = pg.InfiniteLine(angle=0, pen=pg.mkPen(
             "#64748b", width=1.3, style=QtCore.Qt.PenStyle.DashLine
@@ -66,6 +68,37 @@ class RecurrenceCurve(QtWidgets.QWidget):
         controls.addWidget(self.reset)
         controls.addWidget(self.export)
         layout.addLayout(controls)
+
+    def set_markers(self, markers):
+        """C2 reference lengths are annotations, independent of the E minima."""
+        for marker in self.markers:
+            self.graph.removeItem(marker)
+        self.markers.clear()
+        for i, item in enumerate(markers):
+            color = "#6d28d9" if item["label"] == "λ" else "#b33d0c"
+            marker = pg.InfiniteLine(
+                pos=item["length"], angle=90,
+                pen=pg.mkPen(color, width=1.7, style=QtCore.Qt.PenStyle.DashLine),
+                label=item["label"],
+                labelOpts=dict(position=.9 if not i % 2 else .72, color=color, fill=(255, 255, 255, 230)),
+            )
+            marker.setToolTip(f"{item['label']} = {item['length']:.8g} a₀")
+            self.graph.addItem(marker, ignoreBounds=True)
+            self.markers.append(marker)
+        self._layout_markers()
+
+    def _layout_markers(self):
+        # Retain each line, but suppress overlapping labels at coarse zoom.
+        low, high = self.graph.viewRange()[0]
+        gap = 34 * (high - low) / max(1, self.graph.getViewBox().width())
+        previous = [None, None]
+        for i, marker in enumerate(self.markers):
+            x = marker.value()
+            last = previous[i % 2]
+            shown = low <= x <= high and (last is None or abs(x - last) > gap)
+            marker.label.setVisible(shown)
+            if shown:
+                previous[i % 2] = x
 
     def set_colors(self):
         for i, (key, color) in enumerate(zip(self.series, ("#087f73", *self.panel.owner.state.grain_colors))):

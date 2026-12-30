@@ -18,7 +18,7 @@ vector measurements, atom counting, selected-cell strain fitting, PNG/SVG export
 
 GUI guide: [Overview](#gui-overview) · [First session](#gui-quick-start) ·
 [Crystal and orientation](#gui-orientation) · [Layers](#gui-layers) ·
-[Navigation](#gui-view) · [Crystal guides](#gui-guides) · [Colors, symbols and sizes](#gui-appearance) · [GB reference](#gui-boundary) · [Vectors](#gui-vector) ·
+[Navigation](#gui-view) · [Crystal guides](#gui-guides) · [Colors, symbols and sizes](#gui-appearance) · [GB reference](#gui-boundary) · [Experimental](#gui-experimental) · [Vectors](#gui-vector) ·
 [Near-CSL](#gui-near-csl) · [Manual cells](#gui-manual-cell) · [Translation](#gui-translation) ·
 [Selected-cell strain](#gui-selected-strain) · [Export](#gui-export) · [Sessions and tables](#gui-session) ·
 [Troubleshooting](#gui-troubleshooting).
@@ -505,6 +505,101 @@ E ≈ 0.02034503 and f ≈ −0.66226%. The two candidate traces have same-layer
 steps √6/2 and √38/2. Their irrational ratio √(19/3) would preclude an exact
 finite common translation along those traces even if made strictly parallel.
 
+<a id="gui-experimental"></a>
+
+### Experimental
+
+Define a GB first. All lengths use G1 a₀, with t along B1→B2 and n pointing left.
+Analyses read the current geometry without changing the lattice, positions or deformation.
+Results are transient, clear on input changes and can be exported as CSV.
+
+#### B · Local registry
+
+Set the start from B1, length, half-width, distance cutoff and axial layer. Defaults cover
+0–30, with half-width 1 and cutoff 0.5. Both endpoints must lie in the closed strip at
+the same physical axial height. The two full lattices are independent of the viewport,
+hidden layers and side clipping. If axial periods differ, only common heights in the
+first repeat of each grain starting at z = 0 are compared. This is geometric registry.
+It does not identify bonds or relaxed dislocation cores.
+
+- Mutual nearest keeps reciprocal nearest neighbors including exact matches and ties.
+- Directed searches from each G1 site to G2, allowing reuse of a G2 site.
+- Ordered aligns sites along each trace row, then aligns rows without crossings in each
+  height. A pair costs its squared distance, a single gap half the squared cutoff.
+  The viewer reports ambiguity and displays one optimal solution.
+
+Optionally use the selected `GB periodicity` return to define row directions by
+primitive reduction of its two integer translations. Otherwise the closest indexed
+traces are used. Rigid shifts affect registry. Regional shifts are included in B
+but invalidate uniform return references.
+
+Click a data point or select a pair. The abscissa s is the tangential midpoint.
+Arrows show δ = r₁ − r₂. Switch between raw components and the continued tangential
+and normal components within one row pair and height. Continuation subtracts integer
+multiples of the G2 row step to stay closest to the previous value. Distance is
+always the raw 3D length. Ties, gaps and neighbor changes can make the branch ambiguous.
+The CSV includes integer half-indices, branches, competitors and unmatched sites.
+For a fixed correspondence, translating both endpoints changes δ by v₁ − v₂,
+bounded in norm by 2E(L). Recheck membership and correspondence after translation.
+
+#### C1 · Primary plane counts and closure candidates
+
+Select a minimum in `GB periodicity`, enter a family and click `Analyze`.
+The anchor grain's selected translation and axis span the reference plane for the
+decompositions. Display one stack or all members with levels and crossing markers.
+Homophase closure remains available if the family has no member in the zone.
+
+- Signed counts use the actual Bravais translation of each grain. For a primitive
+  normal h the number of occupied intervals is N = r h·V/a. Use r = 1 for SC,
+  FCC with all indices odd or BCC with even index sum. Otherwise use r = 2.
+- The overlay follows the actual shifts and deformations within 1 a₀ of the GB.
+  Count isolated intersections in (0,L]. Pair ordered hits across the GB
+  by minimum squared separation. Diamonds mark surplus hits under one such assignment.
+  They depend on the translation state and segment endpoints.
+- For identical lattices, axes and constants, identify like cubic axes in a common
+  material frame. Use the G2 − G1 circuit convention. The discrete closure is V₂ − V₁.
+  The Frank–Bilby content is (F₂⁻¹ − F₁⁻¹)Lt, where F includes orientation and
+  uniform deformation. These differ because the two translations can miss Lt.
+  With distinct reference crystals, report independent counts only.
+- Enumerate minimum-count sums of shortest perfect Bravais vectors. For FCC also
+  consider splitting mixed vectors into a pure edge vector and one lying in the
+  anchor plane. At most 256 solutions are shown with explicit truncation.
+  These are hypotheses without core identification or energy ranking.
+
+The first 5∶2 return at 22° gives net advances +4 and +2 for (1 −1 1) and
+(1 −1 −1). The closure a₀/2 [3 −3 2] requires at least four perfect vectors.
+Anchoring G1 permits a split into 4 × a₀/2 [1 −1 0], a₀/2 [0 1 1] and
+a₀/2 [−1 0 1]. Other decompositions have the same closure.
+
+#### C2 · Secondary phase and spacing
+
+Select a `GB periodicity` return, anchor grain, axial condition and initial phase at B1
+(default zero cycles). The anchor defines a hypothetical metric without changing either
+lattice. Initial phase is assumed independently of rigid shifts. Optional markers on
+E(L) indicate λ and multiples of Λ, not locations of observed cores.
+
+- Reduce the step counts to coprime m and n, dividing the measured tangential spans by
+  the same factor to give L₁ and L₂. The anchor span is λ. For oblique traces the
+  model uses tangential projections and reports normal drift separately.
+- `Fixed layers` gives a minimum relative step b = λ/(mn). `Equal axial shifts`
+  (default in C2) also allows both grains to shift by the same physical axial height.
+  The surface translation groups determine the smallest permitted b. This does not
+  relax the layer constraints of A or B. The readout indicates when only the
+  fixed-layer subgroup is available.
+- In cycles, Φ(s) = Φ₀ + s(λ/b)(1/L₁ − 1/L₂). Inspect the drift bΦ and its wrapped
+  value in [−b/2,b/2) by clicking or moving the slider. Λ is the reciprocal absolute
+  phase slope. Equal spans have no finite tangential beat. A wrap only changes branch.
+- At 22° in FCC [110] use the 5∶2 return with G1 anchored. Then λ ≈ 6.123724 a₀.
+  A simultaneous shift of half an axial repeat allows 3/2 and 1/2 row steps.
+  Their reference difference is λ/20, corresponding to a₀/8 [−1 1 2] before projection.
+  This gives Λ ≈ 46.386705 a₀ (16.33 nm at 3.52 Å). Fixing both layers doubles b and Λ.
+  The 10∶4 return reduces to the same reference. Selecting 78∶31 changes the model.
+
+The estimate assumes the selected step accommodates the residual tangential mismatch.
+It cannot establish a 3D DSC lattice, elastic accommodation or actual defect spacing.
+Check termination, steps and relaxation independently. The CSV includes counts, projected
+spans, initial phase, step choices, frequency, predicted spacing and the full profile.
+
 ### Keyboard shortcuts
 
 | Action | Effect |
@@ -924,6 +1019,9 @@ import numpy as np
 from dichromatic_map import bicrystal
 from dichromatic_map.boundary import boundary_options, index_boundary
 from dichromatic_map.recurrence import recurrence, recurrence_curve_csv
+from dichromatic_map.registry import registry
+from dichromatic_map.primary import primary
+from dichromatic_map.secondary import secondary
 
 pair = bicrystal("FCC", "110")
 F = (np.eye(2), np.eye(2))
@@ -937,6 +1035,11 @@ scan = recurrence(pair, 22., F, gb, max_length=150., tolerance=.1)
 for row in scan["matches"]:
     print(row["length"], row["error"], row["step1"], row["step2"])
 curve_csv = recurrence_curve_csv(scan)
+
+reference = scan["matches"][0]
+for analyze in (registry, primary, secondary):
+    result = analyze(pair, 22., F, gb, reference=reference)
+    print(result["summary"])
 ```
 
 For a simple-cubic example, an unrotated [100] square of side 2 a₀ contains

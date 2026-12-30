@@ -26,6 +26,7 @@
   <script defer src="./gpu_renderer.js"></script>
   <script defer src="./period_plot.js"></script>
   <script defer src="./use.js"></script>
+  <script defer src="./experimental.js"></script>
   <script defer src="./tutorial.js"></script>
   <script type="application/ld+json">
   {
@@ -205,6 +206,99 @@
           <p class="hint">Shift is absolute: whole-grain values are relative to the original origin; rectangle values are relative to that selection's initial position. Reapplying the same values does not add another shift; zero restores that offset. Local shifts are preserved by whole-grain shifts.</p>
           <p class="hint">Drag a rectangle or click two opposite corners; Esc clears the selection. All axial layers move, including hidden layers. Coordinates use physical model axes. Use measured vector copies P1 → P2 in the plot plane; edit its length (negative reverses direction), then set the shift. Changing angle or lattice clears moves.</p>
           <pre id="translation-info" class="readout">No grain moves.</pre>
+        </div></details>
+        <details class="section" id="experimental"><summary>Experimental</summary><div class="section-body">
+          <p class="hint">Geometric analyses use the current lattices and GB, independent of view and visibility. Results are temporary. Lengths use G1’s a₀.</p>
+          <details class="section" id="registry"><summary>B · Local registry</summary><div class="section-body">
+            <p class="hint">Compare atoms at the same axial height in a band around the GB. Start is measured from B1 toward B2. The normal points left.</p>
+            <div class="gb-fields">
+              <label>Start<input id="registry-start" type="number" min="-10000" max="10000" step="any" value="0"></label>
+              <label>Length<input id="registry-length" type="number" min="0.01" max="1000" step="any" value="30"></label>
+              <label>Half-width<input id="registry-width" type="number" min="0.001" max="20" step="any" value="1"></label>
+              <label>Max distance<input id="registry-cutoff" type="number" min="0.001" max="5" step="any" value="0.5"></label>
+            </div>
+            <label class="stacked">Axial layer<select id="registry-layer"><option value="">All</option></select></label>
+            <label class="stacked">Method<select id="registry-mode">
+              <option value="mutual">Mutual nearest</option>
+              <option value="directed">Directed G1 → G2</option>
+              <option value="ordered">Ordered</option>
+            </select></label>
+            <label class="stacked"><input id="registry-reference" type="checkbox" disabled> Use selected GB repeat</label>
+            <p class="hint" id="registry-ref-info"></p>
+            <div class="button-row"><button type="button" id="registry-run" disabled>Analyze</button><button type="button" id="registry-csv" disabled>Pairs CSV</button></div>
+            <p class="hint" role="status" id="registry-status"></p>
+            <div id="registry-output" class="hidden">
+              <pre class="readout" id="registry-summary"></pre>
+              <div class="button-row"><label><input type="checkbox" id="registry-overlay" checked> Show overlay</label><button type="button" id="registry-fit">Fit band</button></div>
+              <p class="hint">Arrows show G1 − G2, pointing from G2 to G1. Circles mark coincident sites and crosses mark unmatched atoms. Pairing direction only controls the search.</p>
+              <div id="registry-matches" class="hidden">
+                <div class="curve-legend">
+                  <label><input type="checkbox" id="registry-show-t" checked><i></i><span id="registry-t">dₜ</span></label>
+                  <label><input type="checkbox" id="registry-show-n" checked><i></i><span id="registry-n">dₙ</span></label>
+                  <label><input type="checkbox" id="registry-show-z" checked><i></i><span>d<sub>z</sub></span></label>
+                  <label><input type="checkbox" id="registry-show-r" checked><i></i>|d|</label>
+                </div>
+                <canvas id="registry-plot" aria-label="Disregistry versus midpoint coordinate s. Select pairs using the list below."></canvas>
+                <label class="stacked"><input type="checkbox" id="registry-unwrap"> Unwrapped uₜ and uₙ</label>
+                <p class="hint">Click a point to inspect a pair. |d| is the raw 3D distance.</p>
+                <label class="stacked">Pair<select id="registry-pair"></select></label>
+                <pre class="readout" id="registry-detail"></pre>
+              </div>
+            </div>
+          </div></details>
+          <details class="section" id="primary"><summary>C1 · Primary</summary><div class="section-body">
+            <p class="hint">Compare plane intervals and Frank–Bilby closure for the selected GB repeat. C1 uses G2 − G1 in the common cubic reference.</p>
+            <p class="hint" id="primary-ref-info"></p>
+            <div class="gb-fields">
+              <label>Plane family<input type="text" id="primary-family" value="111"></label>
+              <label>Anchor<select id="primary-anchor"><option value="0">G1</option><option value="1">G2</option></select></label>
+            </div>
+            <p class="hint">Use spaces for indices above 9. The anchor determines the reference plane for candidate vector sums.</p>
+            <div class="button-row"><button type="button" id="primary-run" disabled>Analyze</button><button type="button" id="primary-csv" disabled>Primary CSV</button></div>
+            <p class="hint" id="primary-status" role="status"></p>
+            <div id="primary-output" class="hidden">
+              <pre class="readout" id="primary-summary"></pre>
+              <div id="primary-traces">
+                <label class="stacked">Plane set<select id="primary-plane"></select></label>
+                <div class="button-row"><label><input type="checkbox" id="primary-numbers" checked> Show plane numbers</label><button type="button" id="primary-fit">Fit band</button></div>
+                <p class="hint" id="primary-hits"></p>
+                <p class="hint">G1 solid · G2 dashed. Magenta diamonds mark unpaired crossings on (0, L]. Signed intervals follow each lattice translation. Actual crossings follow the ideal GB segment.</p>
+              </div>
+              <div id="primary-solutions">
+                <label class="stacked">Decomposition<select id="primary-solution"></select></label>
+                <pre class="readout" id="primary-detail"></pre>
+              </div>
+            </div>
+          </div></details>
+          <details class="section" id="secondary"><summary>C2 · Secondary</summary><div class="section-body">
+            <p class="hint">Estimate tangential phase drift (G1 − G2) for a projected reference. The anchor fixes the reference span. Both lattices keep their original geometry.</p>
+            <p class="hint" id="secondary-ref-info"></p>
+            <div class="gb-fields">
+              <label>Anchor<select id="secondary-anchor"><option value="0">G1</option><option value="1">G2</option></select></label>
+              <label>Cycles at B1<input type="number" id="secondary-phase0" min="-10" max="10" step="any" value="0"></label>
+            </div>
+            <label class="stacked">Axial mode<select id="secondary-mode">
+              <option value="relative">Equal axial shifts</option>
+              <option value="strict">Fixed layers</option>
+            </select></label>
+            <p class="hint">Equal shifts allow simultaneous layer changes at the same physical height increment. Fixed layers require zero axial motion in each grain.</p>
+            <div class="button-row"><button type="button" id="secondary-run" disabled>Analyze</button><button type="button" id="secondary-csv" disabled>Secondary CSV</button></div>
+            <p class="hint" id="secondary-status" role="status"></p>
+            <div id="secondary-output" class="hidden">
+              <pre class="readout" id="secondary-summary"></pre>
+              <p class="hint" id="secondary-spacing"></p>
+              <div class="button-row"><label><input type="checkbox" id="secondary-markers" checked> Mark E(L)</label><button type="button" id="secondary-view">View E(L)</button></div>
+              <p class="hint">λ marks the reference span. Λ and its multiples mark the predicted phase spacing.</p>
+              <div class="curve-legend">
+                <label><input type="checkbox" id="secondary-drift" checked><i></i>Drift (a₀)</label>
+                <label><input type="checkbox" id="secondary-wrapped" checked><i></i>Wrapped (a₀)</label>
+              </div>
+              <canvas id="secondary-plot" aria-label="Phase drift and wrapped displacement along the GB. Inspect samples with the slider below."></canvas>
+              <input type="range" id="secondary-sample" aria-label="Inspect a phase sample" min="0" step="1" value="0">
+              <pre class="readout" id="secondary-detail"></pre>
+              <p class="hint">Click the profile or move the slider to inspect a sample. Initial phase is an assumption at B1.</p>
+            </div>
+          </div></details>
         </div></details>
         <div class="status-card" role="status" aria-live="polite" id="status">Loading local Python engine…</div>
         <div id="export-controls"><label class="export-option"><input id="clean-png" type="checkbox"> Clean PNG (atoms only)</label>

@@ -405,6 +405,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     def _refresh_appearance(self):
         self.controls._refresh_appearance_controls()
         self.plot.refresh_appearance()
+        self.plot.primary_overlay.update()
         self.controls.gb_periodicity._update_vectors()
         if self.controls.gb_periodicity.curve is not None:
             self.controls.gb_periodicity.curve.set_colors()
@@ -735,6 +736,8 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         model_center = self.plot._from_view(center)
         self.state.display_rotation_deg = angle
         self.controls.gb_periodicity._update_vectors()
+        self.controls.registry.update_overlay()
+        self.plot.primary_overlay.update()
         with (
             QtCore.QSignalBlocker(self.controls.rotation_spin),
             QtCore.QSignalBlocker(self.controls.rotation_slider),
@@ -2528,6 +2531,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
     def _sync_boundary_analysis(self):
         self.controls.gb_planes.sync()
         self.controls.gb_periodicity.sync()
+        self.controls.registry.sync()
 
     def _sync_context_controls(self) -> None:
         self._sync_boundary_analysis()
