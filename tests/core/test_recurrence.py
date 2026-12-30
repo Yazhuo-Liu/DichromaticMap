@@ -8,7 +8,9 @@ import numpy as np
 import pytest
 
 from dichromatic_map import bicrystal
+from dichromatic_map.boundary import boundary_options
 from dichromatic_map.cells import bases
+from dichromatic_map.completion import cell_completion_candidates
 from dichromatic_map.crystal import GeometryLimitError, csl_angle_deg
 from dichromatic_map.recurrence import recurrence, recurrence_csv, recurrence_curve_csv
 
@@ -27,7 +29,11 @@ def test_110_layer_preserving_horizontal_repeats(lattice, period):
     result = recurrence(crystal, 0., IDENTITY, HORIZONTAL, 5 * period, 0.)
     expected = np.arange(1, 6) * period
     np.testing.assert_allclose([m["length"] for m in result["matches"]], expected, atol=1e-13)
-    for match in result["matches"]:
+    for count, match in enumerate(result["matches"], 1):
+        assert (match["m"], match["n"]) == (count, count)
+        assert [match["p1"], match["p2"]] == pytest.approx([period, period])
+        assert match["label"].startswith(f"{count} ∶ {count} · ")
+        assert "E ≈ 0" in match["label"]
         assert match["error"] < 1e-13
         for g, geometry in enumerate(crystal.geometries, 1):
             step = geometry.basis_half_indices @ match[f"k{g}"]
@@ -79,6 +85,10 @@ def test_fcc_22_degree_111_and_331_pair_has_a_five_to_two_return():
     row = result["matches"][0]
     assert row["step1"] == "5 × a₁/2 [−1 1 2]"
     assert row["step2"] == "2 × a₂/2 [−1 1 6]"
+    assert (row["m"], row["n"]) == (5, 2)
+    assert row["label"].startswith("5 ∶ 2 · ")
+    assert row["summary"].startswith("5 p₁ / (2 p₂)")
+    assert result["matches"][1]["label"].startswith("10 ∶ 4 · ")
     r1, r2 = 5 * np.sqrt(6) / 2, 2 * np.sqrt(38) / 2
     np.testing.assert_allclose(row["v1"], r1 * np.array([np.cos(a), np.sin(a)]), atol=1e-13)
     np.testing.assert_allclose(row["v2"], r2 * np.array([np.cos(b), np.sin(b)]), atol=1e-13)
@@ -91,12 +101,46 @@ def test_fcc_22_degree_111_and_331_pair_has_a_five_to_two_return():
     assert row["normal"] == pytest.approx(-(r1 + r2) * np.sin((b - a) / 2), abs=1e-12)
 
 
+def test_two_to_five_edge_before_and_after_independent_mirror_completion():
+    # Reverse the order of the two families. With G1 on {331} the counts
+    # are 2:5. The in-plane translation lengths are NOT d331 and d111.
+    crystal = bicrystal()
+    options = boundary_options(crystal, 22., IDENTITY, "families", family1="331", family2="111")
+    gb = [[0., 0.], options[0]["middle"]]
+    raw = recurrence(crystal, 22., IDENTITY, gb, 7)["matches"][0]
+    assert (raw["m"], raw["n"]) == (2, 5)
+    assert raw["step1"] == "2 × a₁/2 [−1 1 −6]"
+    assert raw["step2"] == "5 × a₂/2 [−1 1 −2]"
+    assert raw["ratio"] == pytest.approx(2*np.sqrt(38)/(5*np.sqrt(6)))
+    assert raw["separation"] == pytest.approx(.04069006097, abs=1e-9)
+    assert raw["label"].startswith("2 ∶ 5 · ") and "≈ 0" not in raw["label"]
+
+    # The 2:5 return is a first edge only. Supply the extra symmetry
+    # constraint separately and query the resulting hypothetical fit.
+    edge = np.array([[[0., 0.], raw[key]] for key in ("v1", "v2")])
+    mirror = next(c for c in cell_completion_candidates(edge, 22.)
+                  if c.description.startswith("Mirror at 0.000°"))
+    assert mirror.atoms == (40, 40)
+    assert mirror.fit is not None
+    fit = mirror.fit
+    fitted, = recurrence(crystal, 22., (fit.cell.f1, fit.cell.f2),
+                         fit.vertices[0, :2], 7, 0)["matches"]
+    assert fitted["label"].startswith("2 ∶ 5 · ") and "E ≈ 0" in fitted["label"]
+    assert fitted["length"] == pytest.approx(6.143723401, abs=1e-8)
+    assert fitted["ratio"] == pytest.approx(1.)
+    assert fitted["separation"] < 1e-12
+    assert [fitted[key] for key in ("step1", "step2")] == [raw["step1"], raw["step2"]]
+    np.testing.assert_array_equal(mirror.vertices[:, :2], edge)
+
+
 def test_transverse_mismatch_matters_even_if_parallel_projections_agree():
     result = recurrence(bicrystal(), 22., IDENTITY, HORIZONTAL)
     row = result["matches"][0]
     assert row["length"] == pytest.approx(5.0496156614668)
     assert row["parallel"] == pytest.approx(0., abs=1e-13)
     assert abs(row["normal"]) == pytest.approx(.07434168330526)
+    assert row["ratio"] == pytest.approx(1)
+    assert row["separation"] == pytest.approx(abs(row["normal"]))
     assert row["error"] == pytest.approx(abs(row["normal"]) / 2)
     assert not recurrence(bicrystal(), 22., IDENTITY, HORIZONTAL, 6., .03)["matches"]
 
@@ -171,9 +215,14 @@ def test_curve_and_all_local_returns_match_exhaustive_oracle(crystal, angle, def
     np.testing.assert_allclose([m["length"] for m in result["matches"]], expected, atol=2e-12, rtol=0)
     for row in result["matches"]:
         assert row["length"] in x
+        assert row["ratio"] == pytest.approx(row["m"]*row["p1"]/(row["n"]*row["p2"]))
+        assert row["separation"] == pytest.approx(np.linalg.norm(np.subtract(row["v1"], row["v2"])))
         for g, basis in enumerate(matrices, 1):
             k = row[f"k{g}"]
             assert any(k)
+            count = row["m" if g == 1 else "n"]
+            assert np.gcd(*k) == count
+            assert row[f"p{g}"] == pytest.approx(t @ basis @ (np.array(k)/count))
             v = basis @ k
             np.testing.assert_allclose(row[f"v{g}"], v, atol=1e-12)
             assert row[f"s{g}"] == pytest.approx(v @ t, abs=1e-12)
@@ -187,7 +236,8 @@ def test_reverse_line_preserves_lengths_and_relative_components_and_negates_step
                         for line in (gb, gb[::-1])]
     assert len(forward["matches"]) == len(reverse["matches"]) > 0
     for a, b in zip(forward["matches"], reverse["matches"]):
-        for key in ("length", "error", "parallel", "normal", "misfit"):
+        for key in ("length", "error", "parallel", "normal", "misfit",
+                    "m", "n", "p1", "p2", "ratio", "separation"):
             assert a[key] == pytest.approx(b[key], abs=1e-12)
         for key in ("v1", "v2", "k1", "k2"):
             np.testing.assert_allclose(a[key], -np.array(b[key]), atol=1e-12)
@@ -214,7 +264,9 @@ def test_csv_matches_json_including_indices_and_fraction():
         assert rows[0][f"step{g}"] == result["matches"][0][f"step{g}"]
         assert rows[0][f"step{g}"].startswith(f"{count} × a")
         assert "/2" not in rows[0][f"step{g}"]
-    for key in ("error", "d1", "d2", "parallel", "normal", "misfit"):
+    assert [(r["m"], r["n"]) for r in rows] == [("4", "5"), ("8", "10")]
+    for key in ("error", "d1", "d2", "parallel", "normal", "misfit",
+                "p1", "p2", "ratio", "separation"):
         assert float(rows[0][key]) == result["matches"][0][key]
 
 

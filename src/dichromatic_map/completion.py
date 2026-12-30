@@ -66,33 +66,55 @@ def _plane_operations(lattice, axis):
     return tuple(operations)
 
 
-def _translation_symmetries(angle, crystal, grain_bases):
-    """Certify each operation in BOTH same-layer translation lattices.
+def _operation_label(operation, exchange):
+    degrees = np.degrees(np.arctan2(operation[1, 0], operation[0, 0]))
+    if np.linalg.det(operation) < 0:
+        description = f"Mirror at {round(float(degrees) / 2, 3) % 180:.3f}°"
+    else:
+        description = f"Rotation {degrees:+.3f}°"
+    return description + (" · exchange G1/G2" if exchange else "")
+
+
+def _symmetry_steps(angle, crystal, grain_bases, edge, deformations=None):
+    """Transform an integer edge using BOTH same-layer translation lattices.
 
     A symmetry shared by two different lattices is one of grain 1's own
     operations, so those candidates suffice; exchange needs identical grains.
+    The bases and integer coefficients refer to the original crystal. Under
+    deformation the operation has to survive as a single spatial isometry.
     """
     rotations = [rotation_matrix_2d(sign * angle / 2) for sign in (1, -1)]
+    groups = [_plane_operations(lattice, axis) for lattice, axis in zip(crystal.lattices, crystal.axes)]
+    exact_edge = np.asarray(edge, dtype=object)
+    if deformations is not None:
+        inverse = np.linalg.inv(deformations)
     for exchange in (False, True) if crystal.homophase else (False,):
         source = (1, 0) if exchange else (0, 1)
-        for local in _plane_operations(crystal.lattices[0], crystal.axes[0]):
+        for local in groups[0]:
             operation = rotations[0] @ local @ rotations[source[0]].T
-            valid = True
+            # A single plane can have an accidental mirror that the rest
+            # of the crystal lacks. Check the cubic little group of G2 too.
+            counterpart = rotations[1].T @ operation @ rotations[source[1]]
+            if not np.any(np.max(np.abs(groups[1] - counterpart), axis=(1, 2)) < 1e-9):
+                continue
+            steps = []
             for target, origin in enumerate(source):
                 mapping = np.linalg.solve(grain_bases[target], operation @ grain_bases[origin])
                 integer = checked_integer_array(np.rint(mapping))
                 if (not np.allclose(mapping, integer, atol=1e-9, rtol=0)
                         or abs(determinant(integer)) != 1):
-                    valid = False
                     break
-            if valid:
-                if np.linalg.det(operation) < 0:
-                    degrees = np.degrees(np.arctan2(operation[1, 0], operation[0, 0])) / 2 % 180
-                    description = f"Mirror at {degrees:.3f}°"
-                else:
-                    degrees = np.degrees(np.arctan2(operation[1, 0], operation[0, 0]))
-                    description = f"Rotation {degrees:+.3f}°"
-                yield operation, source, description + (" · exchange G1/G2" if exchange else "")
+                steps.append(integer @ exact_edge[origin])
+            else:
+                if deformations is not None:
+                    # Q F_source = F_target Q0 must hold for the SAME Q in both grains.
+                    first, second = (deformations[g] @ operation @ inverse[s]
+                                     for g, s in enumerate(source))
+                    if (not np.allclose(first, second, atol=1e-9, rtol=0)
+                            or not np.allclose(first.T @ first, np.eye(2), atol=1e-9, rtol=0)):
+                        continue
+                    operation = first
+                yield checked_integer_array(steps), _operation_label(operation, exchange)
 
 
 def cell_completion_candidates(
@@ -131,13 +153,8 @@ def cell_completion_candidates(
         integer_cells = np.concatenate((indices, fourth[:, None]), axis=1)
         proposed.append(("Parallelogram closure", "closure", integer_cells))
     else:
-        edge = vertices[:, 1] - vertices[:, 0]
-        for operation, source, description in _translation_symmetries(angle, crystal, grain_bases):
-            second_edge = edge[list(source)] @ operation.T
-            steps = checked_integer_array([
-                np.rint(np.linalg.solve(basis, vector))
-                for basis, vector in zip(grain_bases, second_edge)
-            ])
+        edge = indices[:, 1].astype(object) - indices[:, 0].astype(object)
+        for steps, description in _symmetry_steps(angle, crystal, grain_bases, edge):
             exact_indices, exact_steps = indices.astype(object), steps.astype(object)
             integer_cells = checked_integer_array(np.stack(
                 (exact_indices[:, 0], exact_indices[:, 1], exact_indices[:, 1] + exact_steps,

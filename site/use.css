@@ -348,6 +348,11 @@ color:#62738e;
 padding:9px 12px;
 font-size:11px;
 font-weight:700}
+.tab-bar button{
+flex:1 0 auto;
+padding:10px 5px}
+.tab-bar button:last-child{
+border-top-right-radius:7px}
 .tab-bar button:first-child,.subtabs button:first-child{
 border-top-left-radius:5px}
 .tab-bar button.active,.subtabs button.active{
@@ -539,25 +544,26 @@ align-items:center}
 .curve-legend i{
 width:15px;
 border-top:2px dashed #697589}
-#experimental .stacked{
+#experimental > .section-body > .stacked,
+#experimental :is(#registry,#primary,#secondary) .stacked{
 justify-content:flex-start}
 #experimental .readout{
 overflow-wrap:anywhere}
 #experimental #primary-summary,#experimental #secondary-summary{
 max-height:none}
-#primary-hits{
+#primary-hits,#registry-ref-info,#primary-ref-info,#secondary-ref-info{
 white-space:pre-line}
-#experimental .curve-legend i{
+#experimental :is(#registry,#secondary) .curve-legend i{
 width:8px;
 height:8px;
 background:#0570b0;
 border:none;
 border-radius:50%}
-#experimental .curve-legend label:nth-child(2) i{background:#c3470c}
-#experimental .curve-legend label:nth-child(3) i{background:#8c45a2}
-#experimental .curve-legend label span{display:inline}
-#experimental .curve-legend label:nth-child(4) i{background:#007261}
-#experimental canvas{
+#experimental :is(#registry,#secondary) .curve-legend label:nth-child(2) i{background:#c3470c}
+#experimental :is(#registry,#secondary) .curve-legend label:nth-child(3) i{background:#8c45a2}
+#experimental :is(#registry,#secondary) .curve-legend label span{display:inline}
+#experimental :is(#registry,#secondary) .curve-legend label:nth-child(4) i{background:#007261}
+#experimental :is(#registry,#secondary) canvas{
 display:block;
 width:100%;
 height:185px;
@@ -570,7 +576,20 @@ border-top:2px solid #007261}
 flex:2}
 #gb-pan{
 width:100%}
-#guide-panel .stacked:first-child{
+#symmetry-preview{
+border-top:1px solid #d0dbea;
+margin-top:9px;
+padding-top:9px}
+#symmetry-preview strong{
+color:#374964}
+#symmetry-preview .stacked{
+justify-content:flex-start}
+#symmetry-detail{
+max-height:none}
+#guide-panel{
+min-inline-size:0;
+margin:0}
+#guide-panel .stacked{
 justify-content:flex-start}
 .guide-families{
 width:100%;
@@ -764,6 +783,14 @@ max-height:60dvh;
 padding:14px}
 }
 @media(max-width:450px){
+.tab-bar button{
+min-height:40px}
+#guide-panel .guide-families th,#guide-panel .guide-families td{
+height:32px}
+#gb-curve-panel .button-row{
+gap:4px}
+#gb-curve-panel .button-row button{
+padding:5px 3px}
 .plot-pane{
 height:52vh;
 min-height:310px}

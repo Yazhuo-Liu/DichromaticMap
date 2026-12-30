@@ -65,15 +65,41 @@
         <div class="control-heading"><div class="top-line"><img class="app-brand" src="./assets/dichromaticmap_logo_with_title.svg" alt="DichromaticMap"><button id="tutorial-start" class="tutorial-start" type="button" disabled title="Available after the pattern has loaded" aria-haspopup="dialog" aria-controls="tutorial-bubble" aria-expanded="false">Tutorial</button></div><div class="heading-links"><a href="./index.html" target="_blank" rel="noopener noreferrer">← Website</a></div><h1 id="control-title">FCC ⟨110⟩ GB</h1><p id="control-units">Coordinates in a₀ · 1 = one lattice constant</p></div>
 
         <div class="tab-card">
-          <div class="tab-bar" role="tablist"><button class="active" data-main-tab="orientation" type="button">ORIENTATION</button><button data-main-tab="layers" type="button">LAYERS</button></div>
-          <div id="orientation-tab" class="tab-page">
+          <div class="tab-bar" role="tablist" aria-label="Crystal controls">
+            <button id="tab-orientation" class="active" role="tab" aria-selected="true" aria-controls="orientation-tab" data-main-tab="orientation" type="button">ORIENTATION</button>
+            <button id="tab-guides" role="tab" aria-selected="false" aria-controls="guides-tab" tabindex="-1" data-main-tab="guides" title="Crystal guides" type="button">GUIDES</button>
+            <button id="tab-layers" role="tab" aria-selected="false" aria-controls="layers-tab" tabindex="-1" data-main-tab="layers" type="button">LAYERS</button>
+          </div>
+          <div id="orientation-tab" role="tabpanel" aria-labelledby="tab-orientation" class="tab-page">
             <button id="import-session" type="button">Import session…</button><input id="session-file" type="file" accept=".dmap,application/zip" hidden>
             <fieldset id="crystal-controls"><legend>CRYSTAL / AXIS</legend><label>Structure<select id="structure"><option>FCC</option><option>BCC</option><option>SC</option></select></label><label>Viewing axis<select id="axis"><option value="110">⟨110⟩</option><option value="100">⟨100⟩</option><option value="111">⟨111⟩</option><option value="112">⟨112⟩</option><option value="custom">Custom [h k l]</option></select></label><div class="inline hidden" id="custom-axis-row"><input id="custom-axis" value="1 -1 3" aria-label="Custom axis"><button id="apply-axis" type="button">Apply axis</button></div><label class="stacked" id="heterophase-row" title="Give G2 its own structure, viewing axis and a₀(G2)/a₀(G1), e.g. FCC/BCC. G2 starts as a copy of G1, so checking this alone changes nothing. Both axes lie along the viewing direction; lengths stay in G1's a₀. Layers of different grains are unrelated, so atoms are matched as projected columns."><input id="heterophase" type="checkbox"> Set G2 separately</label><div id="grain2-controls" class="hidden"><label>G2 structure<select id="structure2"><option>FCC</option><option>BCC</option><option>SC</option></select></label><label>G2 viewing axis<select id="axis2"><option value="110">⟨110⟩</option><option value="100">⟨100⟩</option><option value="111">⟨111⟩</option><option value="112">⟨112⟩</option><option value="custom">Custom [h k l]</option></select></label><div class="inline hidden" id="custom-axis2-row"><input id="custom-axis2" value="1 1 1" aria-label="Custom G2 axis"><button id="apply-axis2" type="button">Apply axis</button></div><label title="Lattice constant of G2 divided by that of G1. Coordinates are in G1's a₀, so only this ratio changes the pattern; e.g. 2.87/3.59 = 0.7994 for α-Fe on γ-Fe.">a₀(G2)/a₀(G1)<input id="lattice-ratio" type="number" min="0.001" max="1000" step="any" value="1"></label></div></fieldset>
             <div id="angle-controls"><label class="stacked"><span id="preset-label">CSL preset</span><select id="preset"></select></label>
             <label class="stacked">Misorientation <span class="inline-number"><input id="angle-number" type="number" min="0" max="90" step="0.01" value="38.94">°</span></label><input id="angle-slider" type="range" min="0" max="90" step="0.01" value="38.94"><small class="hint" id="angle-hint">Exact θ = 38.94244127° · quaternion (4, 1, 1, 0)</small></div>
             <div id="rotation-controls"><label class="stacked">Display rotation <span class="inline-number"><input id="rotation-number" type="number" min="-180" max="180" step="any" value="0">°</span><button id="rotation-reset" type="button">0°</button></label><input id="rotation-slider" type="range" min="-180" max="180" step="0.1" value="0"></div>
           </div>
-          <div id="layers-tab" class="tab-page hidden"><p class="hint" id="layer-info"></p><div class="button-row"><button id="all-layers" type="button">All layers</button><button id="no-layers" type="button">No layers</button></div><div id="layer-checks" class="layer-grid"></div><div class="button-row check-row" id="common-cell-controls"><label><input id="show-cell" type="checkbox"> Automatic common cell</label><button id="fit-cell" type="button">Fit cell</button></div></div>
+          <div id="guides-tab" role="tabpanel" aria-labelledby="tab-guides" class="tab-page hidden">
+            <fieldset id="guide-panel"><legend>Crystal guides</legend>
+              <label class="stacked"><input id="show-guides" type="checkbox"> Show guides</label>
+              <table class="guide-families">
+                <thead><tr><th scope="col">Plane family</th><th scope="col">G1</th><th scope="col">G2</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">{100}</th><td><input id="guide-0-100" type="checkbox" aria-label="G1 {100}"></td><td><input id="guide-1-100" type="checkbox" aria-label="G2 {100}"></td></tr>
+                  <tr><th scope="row">{110}</th><td><input id="guide-0-110" type="checkbox" aria-label="G1 {110}"></td><td><input id="guide-1-110" type="checkbox" aria-label="G2 {110}"></td></tr>
+                  <tr><th scope="row">{111}</th><td><input id="guide-0-111" type="checkbox" aria-label="G1 {111}"></td><td><input id="guide-1-111" type="checkbox" aria-label="G2 {111}"></td></tr>
+                  <tr><th scope="row">{112}</th><td><input id="guide-0-112" type="checkbox" aria-label="G1 {112}"></td><td><input id="guide-1-112" type="checkbox" aria-label="G2 {112}"></td></tr>
+                </tbody>
+              </table>
+              <p class="hint" id="guide-hint">Only planes containing each grain’s view axis are shown.</p>
+              <label class="stacked">Labels
+                <select id="guide-label"><option value="plane">Plane (hkl)</option><option value="direction">Direction [uvw]</option></select>
+              </label>
+              <div class="button-row"><button id="pick-guide" type="button">Pick point</button><button id="guide-origin" type="button">Origin</button></div>
+              <p id="guide-anchor" class="hint"></p>
+              <label class="stacked">Align<select id="align-target" disabled></select></label>
+              <div class="button-row"><button id="align-horizontal" type="button" disabled>Horizontal</button><button id="align-vertical" type="button" disabled>Vertical</button></div>
+            </fieldset>
+          </div>
+          <div id="layers-tab" role="tabpanel" aria-labelledby="tab-layers" class="tab-page hidden"><p class="hint" id="layer-info"></p><div class="button-row"><button id="all-layers" type="button">All layers</button><button id="no-layers" type="button">No layers</button></div><div id="layer-checks" class="layer-grid"></div><div class="button-row check-row" id="common-cell-controls"><label><input id="show-cell" type="checkbox"> Automatic common cell</label><button id="fit-cell" type="button">Fit cell</button></div></div>
         </div>
 
         <details class="section" open><summary>GB / VECTOR</summary><div class="section-body">
@@ -124,67 +150,7 @@
           <label class="stacked">P2 axial periodic image<input id="axial-repeat" type="number" min="-4" max="4" step="1" value="0"></label>
         </div></details>
 
-        <details id="gb-periodicity" class="section"><summary>GB periodicity</summary><div class="section-body">
-          <p class="hint">Find repeat lengths along B1 → B2 that preserve each grain’s axial layers. All distances use G1’s a₀.</p>
-          <div class="gb-fields">
-            <label>Max length<input id="gb-max-length" type="number" min="1" max="1000" step="any" value="150"></label>
-            <label>Tolerance<input id="gb-tolerance" type="number" min="0" max="0.5" step="any" value="0.1"></label>
-          </div>
-          <div class="button-row"><button id="gb-analyze" type="button" disabled>Analyze</button><button id="gb-csv" type="button" disabled>Matches CSV</button></div>
-          <p class="hint" id="gb-period-status" role="status">Define a GB first.</p>
-          <div id="gb-curve-panel" class="hidden">
-            <div class="curve-legend">
-              <label><input type="checkbox" id="gb-show-d1" checked><i id="gb-key-d1"></i>d₁</label>
-              <label><input type="checkbox" id="gb-show-d2" checked><i id="gb-key-d2"></i>d₂</label>
-              <label><input type="checkbox" id="gb-show-e" checked><i id="gb-key-e"></i>E(L)</label>
-              <span><i></i>Tolerance</span>
-            </div>
-            <canvas id="gb-curve" aria-label="GB periodicity. Distances d1, d2 and E versus length in a₀. Select minima using the list below."></canvas>
-            <input type="range" class="hidden" id="gb-pan" min="0" step="any" aria-label="Pan the GB periodicity curve">
-            <div class="button-row">
-              <button id="gb-zoom-in" type="button" aria-label="Zoom in on GB curves">+</button>
-              <button id="gb-zoom-out" type="button" aria-label="Zoom out on GB curves">−</button>
-              <button id="gb-focus" type="button">Focus</button>
-              <button id="gb-reset" type="button">Overview</button>
-              <button id="gb-curve-csv" type="button">Curve CSV</button>
-            </div>
-            <p class="hint" id="gb-curve-tip"></p>
-          </div>
-          <div id="gb-matches" class="hidden">
-            <label class="stacked">Minima within tolerance<select id="gb-match"></select></label>
-            <pre class="readout" id="gb-period-detail"></pre>
-            <div class="button-row"><label><input type="checkbox" id="gb-vectors" checked> Show vectors</label><button type="button" id="gb-fit">Fit view</button></div>
-            <p class="hint">G1 solid · G2 dashed · ideal L t dotted. The normal points left. Δt and Δn use G1 − G2.</p>
-          </div>
-          <p class="hint">E is the larger of the two distances to the nearest layer-preserving translation. A small E alone cannot establish an exact CSL.</p>
-        </div></details>
-
-
         <details class="section"><summary>VIEW / PERFORMANCE</summary><div class="section-body"><div class="subtabs"><button class="active" data-view-tab="view" type="button">VIEW</button><button data-view-tab="performance" type="button">PERFORMANCE</button><button data-view-tab="appearance" type="button">APPEARANCE</button></div><div id="view-tab"><label class="stacked">Field size <span id="field-label">1×</span></label><input id="field-slider" type="range" min="0.1" max="5" step="0.1" value="1"><div class="button-row scale-row"><button data-scale="0.1" type="button">0.1×</button><button data-scale="0.5" type="button">0.5×</button><button data-scale="1" type="button">1×</button><button data-scale="2" type="button">2×</button><button data-scale="3" type="button">3×</button><button data-scale="5" type="button">5×</button></div><button id="center-view" type="button">Center view C</button><label class="stacked"><input id="reference-axes" type="checkbox" checked> Grain reference axes</label></div><div id="performance-tab" class="hidden"><label class="stacked">Lattice constant a₀<input id="lattice-constant" type="number" min="0.001" step="0.01" value="3.52"> Å</label><p class="hint">Numerical work runs in a browser Web Worker so the interface stays responsive. Large fields of view can take longer on a mobile device.</p></div><div id="appearance-tab" class="hidden"><div class="button-row"><label>G1 color<input id="g1-color" type="color" value="#1677d2"></label><label>G2 color<input id="g2-color" type="color" value="#e35d35"></label></div><div id="appearance-layers"></div><button id="reset-appearance" type="button">Reset appearance</button></div></div></details>
-
-        <details class="section" id="guide-panel">
-          <summary>CRYSTAL GUIDES</summary>
-          <div class="section-body">
-            <label class="stacked"><input id="show-guides" type="checkbox"> Show guides</label>
-            <table class="guide-families">
-              <thead><tr><th scope="col">Plane family</th><th scope="col">G1</th><th scope="col">G2</th></tr></thead>
-              <tbody>
-                <tr><th scope="row">{100}</th><td><input id="guide-0-100" type="checkbox" aria-label="G1 {100}"></td><td><input id="guide-1-100" type="checkbox" aria-label="G2 {100}"></td></tr>
-                <tr><th scope="row">{110}</th><td><input id="guide-0-110" type="checkbox" aria-label="G1 {110}"></td><td><input id="guide-1-110" type="checkbox" aria-label="G2 {110}"></td></tr>
-                <tr><th scope="row">{111}</th><td><input id="guide-0-111" type="checkbox" aria-label="G1 {111}"></td><td><input id="guide-1-111" type="checkbox" aria-label="G2 {111}"></td></tr>
-                <tr><th scope="row">{112}</th><td><input id="guide-0-112" type="checkbox" aria-label="G1 {112}"></td><td><input id="guide-1-112" type="checkbox" aria-label="G2 {112}"></td></tr>
-              </tbody>
-            </table>
-            <p class="hint" id="guide-hint">Only planes containing each grain’s view axis are shown.</p>
-            <label class="stacked">Labels
-              <select id="guide-label"><option value="plane">Plane (hkl)</option><option value="direction">Direction [uvw]</option></select>
-            </label>
-            <div class="button-row"><button id="pick-guide" type="button">Pick point</button><button id="guide-origin" type="button">Origin</button></div>
-            <p id="guide-anchor" class="hint"></p>
-            <label class="stacked">Align<select id="align-target" disabled></select></label>
-            <div class="button-row"><button id="align-horizontal" type="button" disabled>Horizontal</button><button id="align-vertical" type="button" disabled>Vertical</button></div>
-          </div>
-        </details>
 
         <details class="section"><summary>NEAR-CSL</summary><div class="section-body">
           <button id="near-toggle" type="button">Enable Near-CSL</button><label class="stacked">Local pair distance<input id="local-distance" type="number" min="0.0001" max="0.5" step="0.01" value="0.1"> a₀</label>
@@ -192,23 +158,59 @@
           <pre id="near-info" class="readout">Off. Enable Near-CSL for local matching.</pre>
         </div></details>
 
-        <details class="section"><summary>MANUAL COMMON CELL</summary><div class="section-body"><button id="pick-cell" type="button">Pick 4 CSL vertices&nbsp; M</button><p class="hint">Pick four markers of one layer around the cell. For local pairs, each grain keeps its own atom vertices.</p><div class="button-row"><button id="undo-cell" type="button">Undo vertex</button><button id="clear-cell" type="button">Clear</button><button id="fit-manual" type="button">Fit</button></div><button id="complete-cell" type="button">Complete by symmetry…</button><label class="stacked"><input id="count-visible" type="checkbox"> Apply GB side visibility to counts</label><pre id="manual-info" class="readout">No manual cell. Pick one layer; each grain is counted inside its own four actual atom vertices.</pre><button id="apply-strain" type="button">Apply bulk strain to selected cell</button><label class="stacked">Selected-cell strain limit<input id="manual-strain" type="number" min="0.01" max="10" step="0.1" value="2"> %</label><label class="stacked">Rotation limit / grain<input id="manual-rotation" type="number" min="0" max="5" step="0.1" value="1"> °</label><pre id="strain-info" class="readout hidden"></pre></div></details>
+        <details class="section" id="manual-panel"><summary>MANUAL COMMON CELL</summary><div class="section-body"><button id="pick-cell" type="button">Pick 4 CSL vertices&nbsp; M</button><p class="hint">Pick four markers of one layer around the cell. For local pairs, each grain keeps its own atom vertices.</p><div class="button-row"><button id="undo-cell" type="button">Undo vertex</button><button id="clear-cell" type="button">Clear</button><button id="fit-manual" type="button">Fit</button></div><button id="complete-cell" type="button">Complete by symmetry…</button><label class="stacked"><input id="count-visible" type="checkbox"> Apply GB side visibility to counts</label><pre id="manual-info" class="readout">No manual cell. Pick one layer; each grain is counted inside its own four actual atom vertices.</pre><p class="hint" id="manual-near-hint" hidden>Enable Near-CSL to apply bulk strain to this cell.</p><button id="apply-strain" type="button">Apply bulk strain to selected cell</button><label class="stacked">Selected-cell strain limit<input id="manual-strain" type="number" min="0.01" max="10" step="0.1" value="2"> %</label><label class="stacked">Rotation limit / grain<input id="manual-rotation" type="number" min="0" max="5" step="0.1" value="1"> °</label><pre id="strain-info" class="readout hidden"></pre></div></details>
 
-        <details class="section" id="translation-panel"><summary>TRANSLATION</summary><div class="section-body">
-          <label class="stacked">Move grain<select id="translation-grain"><option value="0">G1</option><option value="1">G2</option></select></label>
-          <div class="translation-delta"><label>Shift x / a₀<input id="translation-dx" type="number" min="-100000000" max="100000000" step="0.1" value="0"></label><label>Shift y / a₀<input id="translation-dy" type="number" min="-100000000" max="100000000" step="0.1" value="0"></label></div>
-          <button id="translation-use-vector" type="button" disabled>Use measured vector</button>
-          <label class="stacked">Vector length / a₀<input id="translation-vector-length" type="number" min="-100000000" max="100000000" step="0.1" value="0" disabled></label>
-          <button id="translate-whole" type="button">Set whole-grain shift</button>
-          <div class="button-row"><button id="pick-translation" type="button">Select rectangle</button><button id="translate-region" type="button" disabled>Set rectangle shift</button></div>
-          <button id="clear-translation" type="button" disabled>Clear selection</button>
-          <div class="button-row"><button id="undo-translation" type="button" disabled>Undo G1 move</button><button id="reset-translations" type="button" disabled>Reset both grains</button></div>
-          <p class="hint">Shift is absolute: whole-grain values are relative to the original origin; rectangle values are relative to that selection's initial position. Reapplying the same values does not add another shift; zero restores that offset. Local shifts are preserved by whole-grain shifts.</p>
-          <p class="hint">Drag a rectangle or click two opposite corners; Esc clears the selection. All axial layers move, including hidden layers. Coordinates use physical model axes. Use measured vector copies P1 → P2 in the plot plane; edit its length (negative reverses direction), then set the shift. Changing angle or lattice clears moves.</p>
-          <pre id="translation-info" class="readout">No grain moves.</pre>
-        </div></details>
         <details class="section" id="experimental"><summary>Experimental</summary><div class="section-body">
-          <p class="hint">Geometric analyses use the current lattices and GB, independent of view and visibility. Results are temporary. Lengths use G1’s a₀.</p>
+          <label class="stacked" title="Hide or restore map overlays and λ/Λ markers on E(L) without clearing results or selections."><input id="experimental-overlays" type="checkbox" checked> Show experimental overlays</label>
+          <p class="hint">Analyses use the current lattices and GB, independent of view and visibility. Results are temporary. Lengths use G1’s a₀. Translation changes atom positions.</p>
+          <details id="gb-periodicity" class="section"><summary>A · GB periodicity</summary><div class="section-body">
+            <p class="hint">Find repeat lengths along B1 → B2 that preserve each grain’s axial layers. All distances use G1’s a₀.</p>
+            <div class="gb-fields">
+              <label>Max length<input id="gb-max-length" type="number" min="1" max="1000" step="any" value="150"></label>
+              <label>Tolerance<input id="gb-tolerance" type="number" min="0" max="0.5" step="any" value="0.1"></label>
+            </div>
+            <div class="button-row"><button id="gb-analyze" type="button" disabled>Analyze</button><button id="gb-csv" type="button" disabled>Matches CSV</button></div>
+            <p class="hint" id="gb-period-status" role="status">Define a GB first.</p>
+            <div id="gb-curve-panel" class="hidden">
+              <div class="curve-legend">
+                <label><input type="checkbox" id="gb-show-d1" checked><i id="gb-key-d1"></i>d₁</label>
+                <label><input type="checkbox" id="gb-show-d2" checked><i id="gb-key-d2"></i>d₂</label>
+                <label><input type="checkbox" id="gb-show-e" checked><i id="gb-key-e"></i>E(L)</label>
+                <span><i></i>Tolerance</span>
+              </div>
+              <canvas id="gb-curve" aria-label="GB periodicity. Distances d1, d2 and E versus length in a₀. Select minima using the list below."></canvas>
+              <input type="range" class="hidden" id="gb-pan" min="0" step="any" aria-label="Pan the GB periodicity curve">
+              <div class="button-row">
+                <button id="gb-zoom-in" type="button" aria-label="Zoom in on GB curves">+</button>
+                <button id="gb-zoom-out" type="button" aria-label="Zoom out on GB curves">−</button>
+                <button id="gb-focus" type="button">Focus</button>
+                <button id="gb-reset" type="button">Overview</button>
+                <button id="gb-curve-csv" type="button">Curve CSV</button>
+              </div>
+              <p class="hint" id="gb-curve-tip"></p>
+            </div>
+            <div id="gb-matches" class="hidden">
+              <label class="stacked">Minima · G1 ∶ G2 step counts<select id="gb-match"></select></label>
+              <p class="hint">p₁ and p₂ are the projections of the same-layer row steps onto the GB.</p>
+              <pre class="readout" id="gb-period-detail"></pre>
+              <div class="button-row"><label><input type="checkbox" id="gb-vectors" checked> Show vectors</label><button type="button" id="gb-fit">Fit view</button></div>
+              <p class="hint">G1 solid · G2 dashed · ideal L t dotted. The normal points left. Δt and Δn use G1 − G2.</p>
+              <div id="symmetry-preview">
+                <strong>Symmetry cell</strong>
+                <p class="hint">The selected translations form the first edge. A symmetry of the two grains can supply a second edge.</p>
+                <p class="hint" id="symmetry-message" role="status"></p>
+                <div id="symmetry-options" class="hidden">
+                  <label class="stacked"><input id="symmetry-show" type="checkbox" checked> Show symmetry cell</label>
+                  <label class="stacked">Second edge · G1 solid / G2 dashed<select id="symmetry-choice"></select></label>
+                  <pre class="readout" id="symmetry-detail"></pre>
+                  <div class="button-row"><button type="button" id="symmetry-fit">Fit cell</button><button type="button" id="symmetry-use" disabled>Use cell</button></div>
+                  <p class="hint" id="symmetry-hint"></p>
+                  <p class="hint" id="symmetry-fit-hint"></p>
+                </div>
+              </div>
+            </div>
+            <p class="hint">E is the larger of the two distances to the nearest layer-preserving translation. A small E alone cannot establish an exact CSL.</p>
+          </div></details>
           <details class="section" id="registry"><summary>B · Local registry</summary><div class="section-body">
             <p class="hint">Compare atoms at the same axial height in a band around the GB. Start is measured from B1 toward B2. The normal points left.</p>
             <div class="gb-fields">
@@ -298,6 +300,19 @@
               <pre class="readout" id="secondary-detail"></pre>
               <p class="hint">Click the profile or move the slider to inspect a sample. Initial phase is an assumption at B1.</p>
             </div>
+          </div></details>
+          <details class="section" id="translation-panel"><summary>Translation</summary><div class="section-body">
+            <label class="stacked">Move grain<select id="translation-grain"><option value="0">G1</option><option value="1">G2</option></select></label>
+            <div class="translation-delta"><label>Shift x / a₀<input id="translation-dx" type="number" min="-100000000" max="100000000" step="0.1" value="0"></label><label>Shift y / a₀<input id="translation-dy" type="number" min="-100000000" max="100000000" step="0.1" value="0"></label></div>
+            <button id="translation-use-vector" type="button" disabled>Use measured vector</button>
+            <label class="stacked">Vector length / a₀<input id="translation-vector-length" type="number" min="-100000000" max="100000000" step="0.1" value="0" disabled></label>
+            <button id="translate-whole" type="button">Set whole-grain shift</button>
+            <div class="button-row"><button id="pick-translation" type="button">Select rectangle</button><button id="translate-region" type="button" disabled>Set rectangle shift</button></div>
+            <button id="clear-translation" type="button" disabled>Clear selection</button>
+            <div class="button-row"><button id="undo-translation" type="button" disabled>Undo G1 move</button><button id="reset-translations" type="button" disabled>Reset both grains</button></div>
+            <p class="hint">Shift is absolute: whole-grain values are relative to the original origin; rectangle values are relative to that selection's initial position. Reapplying the same values does not add another shift; zero restores that offset. Local shifts are preserved by whole-grain shifts.</p>
+            <p class="hint">Drag a rectangle or click two opposite corners; Esc clears the selection. All axial layers move, including hidden layers. Coordinates use physical model axes. Use measured vector copies P1 → P2 in the plot plane; edit its length (negative reverses direction), then set the shift. Changing angle or lattice clears moves.</p>
+            <pre id="translation-info" class="readout">No grain moves.</pre>
           </div></details>
         </div></details>
         <div class="status-card" role="status" aria-live="polite" id="status">Loading local Python engine…</div>

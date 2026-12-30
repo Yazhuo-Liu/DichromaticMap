@@ -11,7 +11,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from io import StringIO
-from math import gcd, ulp
+from math import gcd, hypot, ulp
 from numbers import Real
 
 import numpy as np
@@ -171,7 +171,29 @@ def _step(geometry, indices, subscript):
     half = geometry.basis_half_indices @ (indices // count)
     factor = gcd(*half)
     unit = f"a{subscript}" + ("/2" if factor == 1 else "")
-    return f"{count} × {unit} [{_indices(half // factor)}]"
+    return count, f"{count} × {unit} [{_indices(half // factor)}]"
+
+
+def _summary(row):
+    """Same compact step and residual readout in both viewers."""
+    lines = [
+        f"{row['m']} p₁ / ({row['n']} p₂) = {row['ratio']:.9g}",
+        f"G1   {row['step1']}",
+        f"G2   {row['step2']}",
+        f"p₁ = {row['p1']:.8g}   p₂ = {row['p2']:.8g}",
+        f"L = {row['length']:.8f}   E = {row['error']:.6g}",
+        f"|v₁ − v₂| = {row['separation']:.8g}",
+        f"Δt = {row['parallel']:+.7g}   Δn = {row['normal']:+.7g}",
+        f"Misfit = {100*row['misfit']:+.7g}%  (G1 − G2)",
+    ]
+    for g in (1, 2):
+        x, y = row[f"v{g}"]
+        lines.extend((
+            f"G{g}   k = {tuple(row[f'k{g}'])}   d = {row[f'd{g}']:.7g}",
+            f"v = ({x:.8g}, {y:.8g})",
+            f"s = {row[f's{g}']:.8g}   q = {row[f'q{g}']:+.7g}",
+        ))
+    return "\n".join(lines)
 
 
 def _matches(a, b, minima, tolerance, geometries, angular_roundoff):
@@ -180,23 +202,33 @@ def _matches(a, b, minima, tolerance, geometries, angular_roundoff):
     error = np.maximum(d1, d2)
     # Keep measured residuals. Roundoff near exact periodicity should not
     # make a tolerance of zero reject a return reconstructed by rotation.
-    allowed = tolerance + 64 * np.finfo(float).eps * np.maximum(1., minima)
-    allowed += angular_roundoff * minima
+    roundoff = 64 * np.finfo(float).eps * np.maximum(1., minima) + angular_roundoff * minima
+    allowed = tolerance + roundoff
     valid = ((error <= allowed) & np.any(a.indices[first] != 0, axis=1)
              & np.any(b.indices[second] != 0, axis=1))
     matches = []
     for slot in np.flatnonzero(valid):
         i, j = first[slot], second[slot]
         s1, s2, q1, q2 = map(float, (a.s[i], b.s[j], a.q[i], b.q[j]))
-        matches.append(dict(
+        m, step1 = _step(geometries[0], a.indices[i], "₁")
+        n, step2 = _step(geometries[1], b.indices[j], "₂")
+        # Keep the actual counts at this minimum (e.g. 10:4, not 5:2).
+        # A nonzero nearest translation at positive L has s > 0 because
+        # the zero vector competes in the envelope. p is the projection
+        # of one row step, even when its normal component is nonzero.
+        residual = "≈ 0" if error[slot] <= roundoff[slot] else f"{error[slot]:.4g}"
+        row = dict(
+            m=m, n=n, p1=s1/m, p2=s2/n, ratio=s1/s2, separation=hypot(s1-s2, q1-q2),
+            label=f"{m} ∶ {n} · L {minima[slot]:.6g} · E {residual}",
             length=float(minima[slot]), error=float(error[slot]),
             d1=float(d1[slot]), d2=float(d2[slot]), s1=s1, s2=s2, q1=q1, q2=q2,
             parallel=s1 - s2, normal=q1 - q2, misfit=2 * (s1 - s2) / (s1 + s2),
             v1=a.vectors[i].tolist(), v2=b.vectors[j].tolist(),
             k1=a.indices[i].tolist(), k2=b.indices[j].tolist(),
-            step1=_step(geometries[0], a.indices[i], "₁"),
-            step2=_step(geometries[1], b.indices[j], "₂"),
-        ))
+            step1=step1, step2=step2,
+        )
+        row["summary"] = _summary(row)
+        matches.append(row)
     return matches
 
 
@@ -232,6 +264,9 @@ def recurrence(crystal: Bicrystal, angle_deg, deformations, boundary,
     zero translation participates in each minimum but cannot be a reported
     return. B1→B2 fixes t, and n is the left normal. All lengths use a₀(G1).
     Signed mismatches are G1 minus G2; misfit is a fraction, not a percent.
+    Each match reports actual G1:G2 step counts m:n and projected primitive
+    row pitches p1,p2. The span ratio is m*p1/(n*p2). The separation of the
+    two translated endpoints assumes a coincident starting pair.
     """
     for value in (angle_deg, max_length, tolerance):
         if isinstance(value, bool) or not isinstance(value, Real) or not np.isfinite(value):
@@ -281,12 +316,13 @@ def recurrence_csv(result):
     scalars = ("length", "error", "d1", "d2", "s1", "s2", "q1", "q2",
                "parallel", "normal", "misfit")
     vectors = ("v1", "v2", "k1", "k2")
+    steps = ("step1", "step2", "m", "n", "p1", "p2", "ratio", "separation")
     writer.writerow([*scalars, "v1_x", "v1_y", "v2_x", "v2_y", "k1_i", "k1_j", "k2_i", "k2_j",
-                     "step1", "step2"])
+                     *steps])
     for row in result["matches"]:
         writer.writerow([*(row[key] for key in scalars),
                          *(component for key in vectors for component in row[key]),
-                         row["step1"], row["step2"]])
+                         *(row[key] for key in steps)])
     return output.getvalue()
 
 

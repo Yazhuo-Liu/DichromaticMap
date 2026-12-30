@@ -68,6 +68,10 @@ QTabWidget#controlTabs QTabBar::tab:selected {
     background: #ffffff;
     color: #31445b;
 }
+QTabWidget#controlTabs QTabBar#orientationTabs::tab {
+    font-size: 10px;
+    padding: 7px 4px;
+}
 QPushButton {
     background: #ffffff;
     border: 1px solid #cbd5e1;

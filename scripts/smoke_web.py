@@ -71,6 +71,11 @@ assert match["k1"] == [-5, -5] and match["k2"] == [-2, -6]
 np.testing.assert_array_equal(period["error"], np.maximum(period["d1"], period["d2"]))
 assert min(abs(x - match["length"]) for x in period["lengths"]) < 1e-12
 assert len(period["csv"].splitlines()) == 1 + len(period["matches"])
+preview = call("symmetry_cells", **gb, boundary=[[0, 0], options[0]["middle"]], reference=match)
+assert len(preview["candidates"]) == 2
+for choice in preview["candidates"]:
+    assert choice["eligible"] and choice["atoms"] == [40, 40]
+    np.testing.assert_allclose(np.asarray(choice["vertices"])[:, 1], [match["v1"], match["v2"]])
 strip = call("registry", **gb, boundary=[[0, 0], options[0]["middle"]],
              mode="ordered", length=10., layer=1, reference=match)
 assert strip["pairs"] and strip["unmatched"] and strip["layer_pairs"] == [[1, 1]]

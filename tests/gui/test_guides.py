@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
-from PySide6 import QtCore, QtGui
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from dichromatic_map.crystal import rotation_matrix_2d
 
@@ -14,8 +14,7 @@ pytestmark = pytest.mark.gui
 
 def show_guides(window):
     controls = window.controls
-    controls.view_performance_section.toggle.setChecked(True)
-    controls.view_performance_tabs.setCurrentIndex(0)
+    controls.orientation_layers_tabs.setCurrentIndex(1)
     controls.guide_check.click()
     return controls, window.plot.guide_item
 
@@ -24,6 +23,40 @@ def assert_trace(ends, point, direction):
     for end in ends:
         offset = end - point
         assert abs(offset[0] * direction[1] - offset[1] * direction[0]) < 1e-10
+
+
+def test_guides_tab_sizes_and_keyboard_navigation_in_narrow_dock(gui):
+    window = gui.window(lattice="FCC", axis="110", angle_deg=22)
+    controls = window.controls
+    dock = window.findChild(QtWidgets.QDockWidget)
+    window.resizeDocks([dock], [300], QtCore.Qt.Horizontal)
+    tabs = controls.orientation_layers_tabs
+    assert [tabs.tabText(i) for i in range(tabs.count())] == ["ORIENTATION", "GUIDES", "LAYERS"]
+    bar = tabs.tabBar()
+    assert tabs.currentIndex() == 0
+    bar.setFocus()
+    gui.QtTest.keyClick(bar, QtCore.Qt.Key_Right)
+    gui.settle(window)
+    assert tabs.currentIndex() == 1 and tabs.tabToolTip(1) == "Crystal guides"
+    assert bar.rect().contains(bar.tabRect(2))
+    assert controls.guide_check.isVisible() and not controls.view_performance_section.isExpanded()
+    for button in (controls.guide_pick_button, controls.guide_horizontal_button, controls.guide_vertical_button):
+        assert tabs.currentWidget().rect().contains(button.geometry())
+    guide_height = tabs.height()
+    gui.QtTest.keyClick(bar, QtCore.Qt.Key_Right)
+    gui.wait_for(window, lambda: tabs.height() < guide_height)
+    assert tabs.currentIndex() == 2 and controls.no_layers_button.isVisible()
+    gui.QtTest.keyClick(bar, QtCore.Qt.Key_Left)
+    gui.wait_for(window, lambda: tabs.height() == guide_height)
+    controls.guide_pick_button.click()
+    gui.key(window, QtCore.Qt.Key_Escape)
+    assert window.state.interaction_mode == "idle"
+    gui.key(window, QtCore.Qt.Key_V)
+    assert window.state.interaction_mode == "vector"
+    gui.key(window, QtCore.Qt.Key_Escape)
+    gui.key(window, QtCore.Qt.Key_R)
+    assert controls.pick_gb_button.isChecked()
+    assert tabs.currentIndex() == 1
 
 
 def test_guides_show_zone_planes_then_direct_directions_and_follow_shear(gui):

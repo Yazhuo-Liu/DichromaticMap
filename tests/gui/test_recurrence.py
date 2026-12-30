@@ -21,6 +21,42 @@ def horizontal(window):
     return window.controls.gb_periodicity
 
 
+def test_experimental_sections_reveal_and_share_actual_step_counts(gui):
+    window = gui.window(lattice="FCC", axis="110", angle_deg=22)
+    controls = window.controls
+    experimental = controls.experimental_section
+    layout = experimental.content_layout
+    assert not experimental.isExpanded()
+    assert controls.experimental_overlay_check.isChecked()
+    assert [layout.itemAt(i).widget() for i in range(layout.count())] == [
+        controls.experimental_overlay_check, controls.gb_periodicity_section,
+        controls.registry_section, controls.primary_section,
+        controls.secondary_section, controls.translation_section,
+    ]
+    controls.translation_section.toggle.setChecked(True)
+    assert experimental.isExpanded() and controls.translation_select_button.isVisible()
+    experimental.toggle.click()
+    controls.gb_periodicity_section.toggle.setChecked(True)
+    assert experimental.isExpanded() and controls.gb_periodicity.run.isVisible()
+    planes = controls.gb_planes
+    planes.mode.setCurrentIndex(planes.mode.findData("families"))
+    planes.preview_button.click()
+    planes.apply_button.click()
+    panel = controls.gb_periodicity
+    panel.run.click()
+    gui.settle(window)
+    assert "G1 ∶ G2 step counts" in panel.match_label.text()
+    rows = panel.result["matches"]
+    assert rows[0]["label"].startswith("5 ∶ 2 ")
+    assert any((r["m"], r["n"]) == (78, 31) for r in rows)
+    for i, row in enumerate(rows):
+        panel.matches.setCurrentIndex(i)
+        assert panel.matches.currentText() == row["label"]
+        assert panel.details.toPlainText() == row["summary"]
+        for label in (controls.registry.reference_hint, controls.primary.reference, controls.secondary.reference):
+            assert row["label"] in label.text()
+
+
 def test_sigma9_returns_overlay_fit_and_csv(gui, tmp_path, monkeypatch):
     window = gui.window(lattice="FCC", axis="110")
     assert not window.controls.gb_periodicity.run.isEnabled()

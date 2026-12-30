@@ -658,6 +658,7 @@ def check_translations(page, output):
       globalThis.translationSmoke={before:pattern.grains.map(rows=>Array.from(rows)),
         boundary:JSON.stringify(state.boundary),regions:JSON.stringify(state.regions)};
     }""")
+    page.locator("#experimental > summary").click()
     page.locator("#translation-panel > summary").click()
     page.locator("#translation-grain").select_option("0")
     page.locator("#translation-dx").fill("0.3")
@@ -762,6 +763,7 @@ def check_absolute_translations(page, output):
       const at=(x,y)=>rows[0].find(row=>Math.abs(row[0]-x)<1e-12 && Math.abs(row[1]-y)<1e-12);
       globalThis.absoluteShiftSmoke={before:rows,zero:at(0,0).slice(2).join(','),
         neighbor:at(1,0).slice(2).join(','),center:JSON.stringify(state.center)};
+      document.getElementById('experimental').open=true;
       document.getElementById('translation-panel').open=true;
     }""")
     page.locator("#translation-grain").select_option("0")
@@ -908,7 +910,23 @@ def check_absolute_translations(page, output):
 
 def check_guides(page, output):
     """Exercise the default [110] trace families and the model-space point picker."""
-    page.locator("#guide-panel summary").click()
+    assert page.locator(".tab-card [role=tab]").all_text_contents() == ["ORIENTATION", "GUIDES", "LAYERS"]
+    page.locator("#tab-orientation").press("ArrowRight")
+    assert page.locator("#guides-tab").is_visible() and page.locator("#guide-panel legend").inner_text() == "Crystal guides"
+    page.locator("#tab-guides").press("End")
+    assert page.locator("#layers-tab").is_visible()
+    page.locator("#tab-layers").press("Home")
+    assert page.locator("#orientation-tab").is_visible()
+    page.locator("#tab-guides").click()
+    page.locator("#tutorial-start").click()
+    page.evaluate("""() => {
+      for (const step of tutorialSteps) {
+        if (!$(step.target).getClientRects().length)
+          throw Error("Tutorial did not reveal " + step.target);
+        $("tutorial-next").click();
+      }
+    }""")
+    assert page.locator("#guides-tab").is_visible() and not page.locator("#experimental").evaluate("el => el.open")
     page.locator("#show-guides").check()
     assert page.evaluate("guideLines().length") == 6
     assert page.locator("#guide-label").input_value() == "plane"
@@ -935,9 +953,20 @@ def check_guides(page, output):
         }""", component)
         assert error < 1e-9 and page.locator("#align-target").input_value() == label
         assert page.evaluate("state.guides") == guides
+    page.locator("#tab-orientation").click()
     page.locator("#rotation-reset").click()
     page.evaluate("async () => { await waitForCurrentRender(); draw(); }")
+    page.locator("#tab-guides").click()
     page.screenshot(path=str(output / "crystal-guides.png"))
+    viewport = page.viewport_size
+    try:
+        page.set_viewport_size({"width":320, "height":700})
+        assert page.locator(".tab-card").evaluate("card => card.scrollWidth <= card.clientWidth")
+        page.locator(".tab-card").screenshot(path=str(output / "mobile-guides.png"))
+    finally:
+        page.set_viewport_size(viewport)
+    page.evaluate("async () => { await waitForCurrentRender(); draw(); }")
+    assert page.evaluate("state.guides") == guides
     return guides
 
 
@@ -968,8 +997,8 @@ def check_boundary(page, output):
 
 def check_registry(page, output):
     original = page.evaluate("sessionState()")
-    page.locator("#experimental > summary").click()
     page.locator("#registry > summary").click()
+    assert page.evaluate("$('registry-ref-info').textContent.includes(currentPeriodMatch().label)")
     page.locator("#registry-length").fill("10")
     page.locator("#registry-mode").select_option("ordered")
     page.locator("#registry-layer").select_option("1")
@@ -999,13 +1028,12 @@ def check_registry(page, output):
     assert page.locator("#registry-csv").is_disabled()
     page.locator("#gb-match").select_option("0")
     page.locator("#registry > summary").click()
-    page.locator("#experimental > summary").click()
 
 
 def check_primary(page, output):
     original = page.evaluate("sessionState()")
-    page.locator("#experimental > summary").click()
     page.locator("#primary > summary").click()
+    assert page.evaluate("$('primary-ref-info').textContent.includes(currentPeriodMatch().label)")
     page.locator("#primary-run").click()
     page.wait_for_function("!!primaryPanel.current()")
     result = page.evaluate("primaryPanel.current()")
@@ -1030,13 +1058,12 @@ def check_primary(page, output):
     page.locator("#primary-anchor").select_option("1")
     assert page.locator("#primary-csv").is_disabled()
     page.locator("#primary > summary").click()
-    page.locator("#experimental > summary").click()
 
 
 def check_secondary(page, output):
     original = page.evaluate("sessionState()")
-    page.locator("#experimental > summary").click()
     page.locator("#secondary > summary").click()
+    assert page.evaluate("$('secondary-ref-info').textContent.includes(currentPeriodMatch().label)")
     page.locator("#secondary-phase0").fill("0.25")
     page.locator("#secondary-run").click()
     page.wait_for_function("!!secondaryPanel.current()")
@@ -1049,12 +1076,37 @@ def check_secondary(page, output):
     assert 0 < i < len(result["phase"])-1
     page.screenshot(path=str(output / "secondary.png"))
     page.locator("#secondary-view").click()
+    assert page.locator("#gb-curve").is_visible()
     assert page.evaluate("secondaryPanel.returnMarkers().map(m => m.label)") == ["λ", "Λ", "2Λ", "3Λ"]
     before = page.locator("#gb-curve").evaluate("c => c.toDataURL()")
     page.screenshot(path=str(output / "secondary-markers.png"))
     page.locator("#secondary-markers").uncheck()
-    assert page.locator("#gb-curve").evaluate("c => c.toDataURL()") != before
+    plain_curve = page.locator("#gb-curve").evaluate("c => c.toDataURL()")
+    assert plain_curve != before
     page.locator("#secondary-markers").check()
+
+    # Keep vectors individually off. The master switch should hide the
+    # remaining symmetry outlines and C2 markers without rerunning analysis.
+    overlays = page.locator("#experimental-overlays")
+    assert overlays.is_checked()
+    page.wait_for_function("!!symmetryPreview.selected() && !awaiting.size")
+    page.locator("#gb-vectors").uncheck()
+
+    def overlay_state():
+        page.wait_for_function("drawFrame === undefined")
+        return page.evaluate("""() => [canvas.toDataURL(), $('gb-curve').toDataURL(), sessionState(),
+            currentPeriodMatch(), symmetryPreview.selected(), secondaryPanel.current()?.spacing,
+            $('secondary-sample').value, $('gb-vectors').checked, $('symmetry-show').checked,
+            $('secondary-markers').checked, callNumber, awaiting.size]""")
+
+    shown = overlay_state()
+    overlays.uncheck()
+    hidden = overlay_state()
+    assert hidden[0] != shown[0] and hidden[1] == plain_curve and shown[1] == before
+    assert hidden[2:] == shown[2:]
+    overlays.check()
+    assert overlay_state() == shown
+    page.locator("#gb-vectors").check()
     with page.expect_download() as exported:
         page.locator("#secondary-csv").click()
     path = output / "secondary.csv"
@@ -1067,25 +1119,49 @@ def check_secondary(page, output):
     assert abs(page.evaluate("secondaryPanel.current().spacing") - 2*result["spacing"]) < 1e-8
     assert page.evaluate("sessionState()") == original
     page.locator("#secondary > summary").click()
-    page.locator("#experimental > summary").click()
 
 
 def check_periodicity(page, output):
+    assert page.locator("#experimental > .section-body > details").evaluate_all("nodes => nodes.map(node => node.id)") == [
+        "gb-periodicity", "registry", "primary", "secondary", "translation-panel",
+    ]
+    page.locator("#experimental > summary").click()
     page.locator("#gb-periodicity > summary").click()
     original = page.evaluate("sessionState()")
     page.locator("#gb-analyze").click()
     page.wait_for_function("!!gbPeriod?.result")
     matches = page.evaluate("gbPeriod.result.matches")
     assert len(matches) == page.locator("#gb-match option").count() == 14
+    assert page.locator("#gb-match option").all_text_contents() == [row["label"] for row in matches]
+    assert matches[0]["label"].startswith("5 ∶ 2") and "p₁" in matches[0]["summary"]
     assert abs(matches[0]["length"] - 6.14406918065) < 1e-9
     assert abs(matches[0]["error"] - .020345030486) < 1e-9
     assert page.evaluate("repeatPoints().length === 4")
     curve = page.locator("#gb-curve")
     assert curve.is_visible()
+    # Resizing while the outer section is closed must redraw the nested
+    # plot on reveal without losing the selected return or step counts.
+    viewport = page.viewport_size
+    page.locator("#experimental > summary").click()
+    try:
+        page.set_viewport_size({"width":320, "height":700})
+        page.locator("#experimental > summary").click()
+        page.wait_for_function("$('gb-curve').width === Math.round($('gb-curve').clientWidth * devicePixelRatio)")
+        assert page.locator("#gb-periodicity").evaluate("el => el.scrollWidth <= el.clientWidth")
+        page.locator("#gb-matches").screenshot(path=str(output / "mobile-periodicity.png"))
+    finally:
+        page.set_viewport_size(viewport)
+    page.wait_for_function("$('gb-curve').width === Math.round($('gb-curve').clientWidth * devicePixelRatio)")
+    page.evaluate("async () => { await waitForCurrentRender(); draw(); }")
+    assert page.locator("#gb-match").input_value() == "0"
+    page.wait_for_function("!!symmetryPreview.selected()")
+    assert page.locator("#symmetry-show").is_checked()
     points = page.evaluate("gbPeriod.plot.points")
     for i, (x, y) in reversed(list(enumerate(points))):
         curve.click(position={"x": x, "y": y})
         assert page.locator("#gb-match").input_value() == str(i)
+    page.wait_for_function("!!symmetryPreview.selected()")
+    assert page.evaluate("symmetryPreview.job.reference === currentPeriodMatch()")
     page.screenshot(path=str(output / "gb-curve.png"))
     page.locator("#gb-focus").click()
     page.locator("#gb-show-d2").uncheck()
@@ -1099,7 +1175,9 @@ def check_periodicity(page, output):
     page.locator("#gb-reset").click()
     assert not page.locator("#gb-pan").is_visible()
     page.locator("#gb-match").select_option("1")
-    assert f'{matches[1]["length"]:.8f}' in page.locator("#gb-period-detail").inner_text()
+    assert page.locator("#gb-period-detail").text_content() == matches[1]["summary"]
+    page.wait_for_function("!!symmetryPreview.job?.result")
+    assert page.evaluate("symmetryPreview.job.reference === currentPeriodMatch()")
     page.locator("#gb-match").select_option("0")
     page.locator("#gb-fit").click()
     page.evaluate("async () => {await waitForCurrentRender(); draw();}")
@@ -1113,6 +1191,7 @@ def check_periodicity(page, output):
     page.screenshot(path=str(output / "gb-periodicity.png"))
     check_registry(page, output)
     check_primary(page, output)
+    page.locator("#gb-periodicity > summary").click()
     check_secondary(page, output)
     page.locator("#gb-tolerance").fill("0")
     assert page.locator("#secondary-csv").is_disabled()
@@ -1132,7 +1211,77 @@ def check_periodicity(page, output):
     assert any(abs(l - matches[0]["length"]) < 1e-9 and abs(e - matches[0]["error"]) < 1e-9
                for l, _, _, e in values)
     page.locator("#gb-periodicity > summary").click()
+    page.locator("#experimental > summary").click()
     return matches[0]
+
+
+def check_symmetry_cells(page, output):
+    """Complete the FCC [110] 2 ∶ 5 return, then test an axis with no second edge."""
+    page.locator("#gb-planes > summary").click()
+    page.locator("#gb-first").fill("331")
+    page.locator("#gb-second").fill("111")
+    page.locator("#gb-preview").click()
+    page.locator("#gb-apply").click()
+    page.locator("#gb-planes > summary").click()
+    page.locator("#experimental > summary").click()
+    page.locator("#gb-periodicity > summary").click()
+    page.locator("#gb-tolerance").fill("0.1")
+    before = page.evaluate("sessionState()")
+    page.locator("#gb-analyze").click()
+    page.wait_for_function("!!symmetryPreview.job?.result")
+    assert page.evaluate("currentPeriodMatch().m === 2 && currentPeriodMatch().n === 5")
+    assert page.locator("#symmetry-choice option").count() == 2
+    assert page.locator("#symmetry-choice").input_value() == "0"
+    page.locator("#symmetry-fit").click()
+    page.evaluate("async () => {await waitForCurrentRender(); draw();}")
+    assert page.evaluate("symmetryPreview.selected().vertices.flat().every(inView)")
+    assert page.evaluate("sessionState()") == before
+    page.screenshot(path=str(output / "symmetry-2-5.png"))
+    page.locator("#symmetry-choice").select_option("1")
+    cell = page.evaluate("symmetryPreview.selected()")
+    assert cell["atoms"] == [40, 40] and cell["eligible"]
+    assert page.locator("#symmetry-detail").text_content() == cell["summary"]
+    page.locator("#near-toggle").evaluate("b => b.closest('details').open=true")
+    for cutoff, eligible in (("0.001", False), ("0.1", True)):
+        page.locator("#local-distance").fill(cutoff)
+        page.locator("#local-distance").dispatch_event("change")
+        page.wait_for_function("!!symmetryPreview.selected()")
+        assert page.locator("#symmetry-use").is_enabled() == eligible
+        assert page.evaluate("symmetryPreview.selected().vertices") == cell["vertices"]
+    page.locator("#near-toggle").click()
+    page.locator("#near-toggle").evaluate("b => b.closest('details').open=false")
+    page.locator("#symmetry-use").click()
+    page.wait_for_function("$('manual-info').dataset.count.includes('half-open')")
+    assert page.locator("#manual-info").inner_text().count("40 half-open") == 2
+    assert page.locator("#manual-near-hint").is_visible()
+    assert not page.locator("#symmetry-show").is_checked()
+    assert page.locator("#symmetry-use").is_disabled()
+    assert page.evaluate("manualPolygons()") == cell["vertices"]
+    assert page.evaluate("state.manual.map(v => v.source)") == cell["sources"]
+    assert page.evaluate("!state.manualFit && !state.nearEnabled && !state.nearCell")
+    assert page.evaluate("state.deformations") == before["deformations"]
+    page.locator("#manual-panel > summary").click()
+
+    page.locator("#axis").select_option("custom")
+    page.locator("#custom-axis").fill("1 2 3")
+    page.locator("#apply-axis").click()
+    page.wait_for_function("state.axis === '1 2 3' && currentPattern()")
+    page.locator("#angle-number").fill("0")
+    page.locator("#angle-number").dispatch_event("change")
+    page.wait_for_function("state.angle === 0 && currentPattern()")
+    page.locator("#gb-planes > summary").click()
+    page.locator("#gb-mode").select_option("plane")
+    page.locator("#gb-plane").fill("2 -1 0")
+    page.locator("#gb-preview").click()
+    page.locator("#gb-apply").click()
+    page.locator("#gb-planes > summary").click()
+    page.locator("#gb-analyze").click()
+    page.wait_for_function("!!symmetryPreview.job?.result")
+    assert not page.evaluate("symmetryPreview.selected()")
+    assert "No independent" in page.locator("#symmetry-message").inner_text()
+    assert not page.locator("#symmetry-options").is_visible()
+    page.locator("#gb-periodicity > summary").click()
+    page.locator("#experimental > summary").click()
 
 
 def check_app(page, output, fixture):
@@ -1171,6 +1320,7 @@ def check_app(page, output, fixture):
     page.locator("#guide-origin").click()
     assert page.evaluate("state.guides.anchor") == [0, 0]
     page.locator("#show-guides").uncheck()
+    page.locator("#tab-orientation").click()
     page.locator("#angle-number").fill("22")
     page.locator("#angle-number").dispatch_event("change")
     page.wait_for_function("state.angle === 22 && pattern.angle === 22 && (typeof currentPattern !== 'function' || currentPattern())")
@@ -1182,15 +1332,17 @@ def check_app(page, output, fixture):
     near.evaluate("button => {button.closest('details').open=false}")
     boundary = check_boundary(page, output)
     periodicity = check_periodicity(page, output)
+    check_symmetry_cells(page, output)
     page.locator("#session-file").set_input_files(session)
     page.wait_for_function("expected => state.angle === expected.angle && pattern.angle === expected.angle && (typeof currentPattern !== 'function' || currentPattern())", arg=initial)
     restored = page.evaluate("() => ({angle: state.angle, colors: [...state.colors], axis: state.axis, lattice: state.lattice})")
     assert restored == initial, (restored, initial)
     assert not page.evaluate("state.nearEnabled")
     assert page.evaluate("state.guides") == guides
+    page.locator("#tab-guides").click()
     assert not page.locator("#guide-1-111").is_checked()
     page.locator("#show-guides").uncheck()
-    page.locator("#guide-panel summary").click()
+    page.locator("#tab-orientation").click()
     page.locator("#field-slider").evaluate("input => { input.value='5'; input.dispatchEvent(new Event('input', {bubbles:true})); }")
     page.wait_for_function("state.scale === 5 && pattern.grains[0].length > 10000 && awaiting.size === 0")
     page.evaluate("async () => { if (typeof waitForCurrentRender === 'function') await waitForCurrentRender(); draw(); }")

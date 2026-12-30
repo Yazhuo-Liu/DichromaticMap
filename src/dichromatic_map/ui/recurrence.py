@@ -7,6 +7,7 @@ import numpy as np
 from ._qt import QtCore, QtWidgets
 from .boundary import _note, _selector
 from .recurrence_curve import RecurrenceCurve
+from .symmetry_cells import SymmetryCellPanel
 from ..recurrence import recurrence, recurrence_csv, recurrence_curve_csv
 
 
@@ -25,6 +26,7 @@ class RecurrencePanel(QtWidgets.QWidget):
             "A small return error alone does not establish a CSL."
         ))
         form = QtWidgets.QFormLayout()
+        form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.max_length = QtWidgets.QDoubleSpinBox()
         self.max_length.setRange(1., 1000.)
         self.max_length.setDecimals(5)
@@ -49,14 +51,24 @@ class RecurrencePanel(QtWidgets.QWidget):
         self.status = _note()
         layout.addWidget(self.status)
         self.curve = None
+        self.match_label = _note("G1 ∶ G2 step counts · L and E in G1 a₀")
+        layout.addWidget(self.match_label)
         self.matches = _selector()
-        self.matches.setAccessibleName("Layer-preserving GB returns")
+        self.matches.setStyleSheet("QComboBox { font-size: 9pt; padding: 1px 12px 1px 4px; }")
+        self.match_label.setBuddy(self.matches)
+        self.matches.setAccessibleName("G1 ∶ G2 step counts for layer-preserving GB returns")
         self.matches.currentIndexChanged.connect(self._select)
         layout.addWidget(self.matches)
         self.details = QtWidgets.QPlainTextEdit()
         self.details.setReadOnly(True)
-        self.details.setMinimumHeight(196)
+        self.details.setStyleSheet("font-size: 9pt")
+        self.details.setMinimumHeight(19 * self.details.fontMetrics().lineSpacing() + 12)
         self.details.setAccessibleName("Selected GB return")
+        self.details.setToolTip(
+            "p₁ and p₂ are same-layer row steps projected along the GB. "
+            "s follows B1 → B2, q follows the left normal. "
+            "k uses the layer basis, v uses the analysis frame."
+        )
         layout.addWidget(self.details)
         navigation = QtWidgets.QHBoxLayout()
         self.show_vectors = QtWidgets.QCheckBox("Show vectors")
@@ -68,6 +80,8 @@ class RecurrencePanel(QtWidgets.QWidget):
         navigation.addWidget(self.show_vectors)
         navigation.addWidget(self.fit)
         layout.addLayout(navigation)
+        self.symmetry = SymmetryCellPanel(self)
+        layout.addWidget(self.symmetry)
 
     def _limits_changed(self):
         state = self.owner.state
@@ -121,50 +135,38 @@ class RecurrencePanel(QtWidgets.QWidget):
     def _show_matches(self):
         if self.result is not None and self.curve is None:
             self.curve = RecurrenceCurve(self)
-            self.layout().insertWidget(self.layout().indexOf(self.matches), self.curve)
+            self.layout().insertWidget(self.layout().indexOf(self.match_label), self.curve)
         if self.curve is not None:
             self.curve.show_result(self.result)
         rows = self.result["matches"] if self.result else []
         self.export.setEnabled(bool(rows))
-        for widget in (self.matches, self.details, self.show_vectors, self.fit):
+        for widget in (self.match_label, self.matches, self.details, self.show_vectors, self.fit):
             widget.setVisible(bool(rows))
         with QtCore.QSignalBlocker(self.matches):
             self.matches.clear()
-            self.matches.addItems([f"L = {row['length']:.9g}    E = {row['error']:.7g}" for row in rows])
+            self.matches.addItems([row["label"] for row in rows])
         self._select()
 
     def _select(self):
         index = self.matches.currentIndex()
+        self.matches.setToolTip(self.matches.currentText())
         if self.curve is not None:
             self.curve.highlight(index)
         if index < 0:
             self.details.clear()
         else:
             count = len(self.result["matches"])
-            self.status.setText(f"{index + 1} / {count} by increasing length. Lengths in G1 a₀.")
-            m = self.result["matches"][index]
-            lines = [f"L = {m['length']:.10g}    E = {m['error']:.8g}"]
-            for g in (1, 2):
-                x, y = m[f"v{g}"]
-                lines.extend((
-                    f"G{g}  k = {m[f'k{g}']}   d = {m[f'd{g}']:.8g}",
-                    m[f"step{g}"],
-                    f"v(x, y) = ({x:.9g}, {y:.9g})",
-                    f"s = {m[f's{g}']:+.9g}    q = {m[f'q{g}']:+.8g}",
-                ))
-            lines.extend((
-                f"Δt = {m['parallel']:+.8g}    Δn = {m['normal']:+.8g}",
-                f"Misfit = {100*m['misfit']:+.8g}%  (G1 − G2)",
-                "s along B1→B2, q along left normal",
-                "k in layer basis, v in analysis frame",
-            ))
-            self.details.setPlainText("\n".join(lines))
+            self.status.setText(f"{index + 1} / {count} by increasing length.")
+            self.details.setPlainText(self.selected_match()["summary"])
         self._update_vectors()
         self.reference_changed.emit()
 
     def selected_match(self):
         index = self.matches.currentIndex()
         return self.result["matches"][index] if index >= 0 else None
+
+    def reference_label(self):
+        return f"GB repeat · G1 ∶ G2 step counts\n{self.matches.currentText()}"
 
     def _points(self):
         start = self.owner.state.selected_points[0]

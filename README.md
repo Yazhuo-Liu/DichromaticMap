@@ -110,8 +110,8 @@ launch commands above; `python main.py` also works from the source directory.
 
 The example above shows FCC ⟨110⟩ at the Σ9 preset. The plot is on the left;
 settings and results are in the scrollable **Controls** panel on the right.
-Click section headers to expand them, and switch between the **ORIENTATION**
-and **LAYERS** tabs at the top. By default, blue markers represent G1 and orange
+Click section headers to expand them. The top tabs are **ORIENTATION**, **GUIDES**
+and **LAYERS**. By default, blue markers represent G1 and orange
 outlines represent G2. Marker shapes distinguish axial layers, and gold outlines mark
 same-layer exact coincidences.
 
@@ -123,7 +123,8 @@ same-layer exact coincidences.
    0–60° for ⟨111⟩, and 0–180° for other cubic axes such as ⟨112⟩.
    Custom indices use the same symmetry calculation; the angle field, slider
    and CSL presets update together. **Display rotation** turns the drawing
-   without changing the grain geometry.
+   without changing the grain geometry. Open **GUIDES** to overlay crystal
+   plane traces for either grain and label them by plane or direction.
 2. **Choose visible layers.** Open **LAYERS** and toggle individual **G1 A**,
    **G2 A**, etc. For a first selection, click **No layers**, then enable
    **G1 A** and **G2 A**. Coincidence and local-pair markers require the layer to
@@ -167,17 +168,26 @@ same-layer exact coincidences.
    **GB planes** also accepts a signed plane in either grain, an inclination
    from analysis x, or two cubic families. Preview the ranked pairs and choose
    a trace or bisector. Both viewers index each side without rotating the grains.
-   For a fixed line, open **GB periodicity** and click **Analyze** to compare
-   same-layer translations. Select a return to inspect its residuals and the
-   original crystal directions. Click a marked minimum on **E(L)** to select
+   For a fixed line, open **Experimental → A · GB periodicity** and click
+   **Analyze** to compare same-layer translations. The list starts each entry
+   with the G1 ∶ G2 step counts. Select a return to see the two primitive
+   directions, projected step lengths and residuals. Click a minimum on **E(L)** to select
    it. Export the accepted list and the full distance curves separately to CSV.
+   Each selection automatically previews a **Symmetry cell** when the two
+   crystals admit an independent second edge. Switch placements in **Second edge**,
+   then click **Fit cell** to frame both outlines. **Use cell** transfers the
+   original paired vertices to **Manual common cell** without applying strain.
    Open **Experimental → Local registry** to compare actual equal-height
    lattice sites in a fixed strip, inspect unmatched sites and export signed
-   disregistry. Experimental results are transient and leave the lattice intact.
+   disregistry. Analysis results are transient and leave the lattice intact.
+   Clear **Show experimental overlays** at the top of **Experimental** to
+   hide the drawing aids and λ/Λ markers on **E(L)**. Check it again to
+   restore them. Results, selections and individual display settings are kept.
    **C1 · Primary** uses a selected return to compare occupied plane intervals,
    actual GB crossings and candidate decompositions of the reference closure.
    **C2 · Secondary** compares fixed-layer and equal-height reference translations.
    Inspect the projected phase drift and its predicted spacing on E(L).
+   **Experimental → Translation** moves a grain or its atoms in a selected region.
    See the [experimental analysis guide](docs/en/README.md#gui-experimental).
 7. **Select and count a cell.** Expand **MANUAL COMMON CELL**, click
    **Pick 4 CSL vertices** (`M`), and select four gold sites of one layer in

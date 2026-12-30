@@ -68,6 +68,15 @@ class CollapsibleSection(QtWidgets.QWidget):
         outer.addWidget(self.body)
         self._set_expanded(expanded)
 
+    def add_section(self, section):
+        """Keep a programmatically opened subsection visible in this card."""
+        self.content_layout.addWidget(section)
+        section.toggle.toggled.connect(self._reveal_child)
+
+    def _reveal_child(self, expanded):
+        if expanded:
+            self.toggle.setChecked(True)
+
     def _set_expanded(self, expanded: bool) -> None:
         self.toggle.setArrowType(
             QtCore.Qt.ArrowType.DownArrow
@@ -164,6 +173,7 @@ class ControlDock:
         self.owner.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
 
         scroll = QtWidgets.QScrollArea()
+        self.scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(
@@ -554,24 +564,31 @@ class ControlDock:
         self.gb_planes_section.content_layout.addWidget(self.gb_planes)
         interaction_layout.addWidget(self.gb_planes.summary, 3, 0, 1, 2)
         interaction_layout.addWidget(self.gb_planes_section, 4, 0, 1, 2)
-        self.gb_periodicity_section = CollapsibleSection("GB periodicity", expanded=False)
+        self.experimental_section = CollapsibleSection("EXPERIMENTAL", expanded=False)
+        self.experimental_overlay_check = QtWidgets.QCheckBox("Show experimental overlays")
+        self.experimental_overlay_check.setChecked(True)
+        self.experimental_overlay_check.setToolTip(
+            "Show or hide repeat vectors, symmetry cells, registry, plane crossings, "
+            "E(L) reference markers and translation selections. Keeps analysis and manual cells."
+        )
+        self.experimental_overlay_check.toggled.connect(self.owner.plot.set_experimental_overlays_visible)
+        self.experimental_section.content_layout.addWidget(self.experimental_overlay_check)
+        self.gb_periodicity_section = CollapsibleSection("A · GB periodicity", expanded=False)
         self.gb_periodicity = RecurrencePanel(self.owner)
         self.gb_periodicity_section.content_layout.addWidget(self.gb_periodicity)
-        interaction_layout.addWidget(self.gb_periodicity_section, 5, 0, 1, 2)
-
-        self.experimental_section = CollapsibleSection("EXPERIMENTAL", expanded=False)
-        self.registry_section = CollapsibleSection("B · Local registry")
+        self.experimental_section.add_section(self.gb_periodicity_section)
+        self.registry_section = CollapsibleSection("B · Local registry", expanded=False)
         self.registry = RegistryPanel(self.owner)
         self.registry_section.content_layout.addWidget(self.registry)
-        self.experimental_section.content_layout.addWidget(self.registry_section)
+        self.experimental_section.add_section(self.registry_section)
         self.primary_section = CollapsibleSection("C1 · Primary", expanded=False)
         self.primary = PrimaryPanel(self.owner)
         self.primary_section.content_layout.addWidget(self.primary)
-        self.experimental_section.content_layout.addWidget(self.primary_section)
+        self.experimental_section.add_section(self.primary_section)
         self.secondary_section = CollapsibleSection("C2 · Secondary", expanded=False)
         self.secondary = SecondaryPanel(self.owner)
         self.secondary_section.content_layout.addWidget(self.secondary)
-        self.experimental_section.content_layout.addWidget(self.secondary_section)
+        self.experimental_section.add_section(self.secondary_section)
 
         interaction_layout.removeWidget(self.center_button)
         display_layout.addWidget(self.center_button, 3, 0, 1, 2)
@@ -593,7 +610,6 @@ class ControlDock:
         )
         self.reference_axes_check.toggled.connect(self.owner._on_reference_axes_toggled)
         display_layout.addWidget(self.reference_axes_check, 4, 0, 1, 2)
-        display_layout.addWidget(self._create_guide_panel(), 5, 0, 1, 2)
         self.performance_section = CollapsibleSection(
             "PERFORMANCE", QtWidgets.QFormLayout, expanded=False
         )
@@ -602,9 +618,8 @@ class ControlDock:
         )
         layout.addWidget(self.performance_section)
 
-        # Orientation and layer visibility share one tabbed card because they
-        # are normally adjusted at different times. Orientation is active by
-        # default, so the layer page starts folded behind its neighboring tab.
+        # Keep the orientation, guides and layer controls together, with the
+        # card height determined by the active page.
         for section in (
             orientation_box,
             visibility_box,
@@ -615,7 +630,10 @@ class ControlDock:
             layout.removeWidget(section)
         self.orientation_layers_tabs = CurrentPageTabWidget()
         self.orientation_layers_tabs.setObjectName("controlTabs")
+        self.orientation_layers_tabs.tabBar().setObjectName("orientationTabs")
         self.orientation_layers_tabs.addTab(orientation_box.body, "ORIENTATION")
+        guide_index = self.orientation_layers_tabs.addTab(self._create_guide_panel(), "GUIDES")
+        self.orientation_layers_tabs.setTabToolTip(guide_index, "Crystal guides")
         self.orientation_layers_tabs.addTab(visibility_box.body, "LAYERS")
         self.orientation_layers_tabs.setCurrentIndex(0)
         self.orientation_layers_tabs.syncCurrentPageGeometry()
@@ -775,6 +793,7 @@ class ControlDock:
         )
         self.local_distance_spin.setEnabled(False)
         self.local_distance_spin.valueChanged.connect(self.owner._queue_local_matching)
+        self.local_distance_spin.valueChanged.connect(self.gb_periodicity.symmetry.refresh_cutoff)
         near_form.addRow("Local pair distance", self.local_distance_spin)
         near_layout.addLayout(near_form)
         self.near_info = QtWidgets.QPlainTextEdit()
@@ -796,10 +815,11 @@ class ControlDock:
         layout.insertWidget(5, manual_box)
 
         self.translation_section = CollapsibleSection(
-            "TRANSLATION", QtWidgets.QVBoxLayout, expanded=False
+            "Translation", QtWidgets.QVBoxLayout, expanded=False
         )
         translation_layout = self.translation_section.content_layout
         translation_form = QtWidgets.QFormLayout()
+        translation_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.translation_grain_combo = QtWidgets.QComboBox()
         self.translation_grain_combo.addItem("G1", 0)
         self.translation_grain_combo.addItem("G2", 1)
@@ -838,7 +858,8 @@ class ControlDock:
         translation_help.setWordWrap(True)
         translation_help.setObjectName("mutedLabel")
         translation_layout.addWidget(translation_help)
-        translation_buttons = QtWidgets.QGridLayout()
+        translation_buttons = QtWidgets.QFormLayout()
+        translation_buttons.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.translation_whole_button = QtWidgets.QPushButton("Set whole-grain shift")
         self.translation_select_button = QtWidgets.QPushButton("Select rectangle")
         self.translation_select_button.setCheckable(True)
@@ -846,12 +867,12 @@ class ControlDock:
         self.translation_clear_button = QtWidgets.QPushButton("Clear selection")
         self.translation_undo_button = QtWidgets.QPushButton("Undo last move")
         self.translation_reset_button = QtWidgets.QPushButton("Reset all moves")
-        translation_buttons.addWidget(self.translation_whole_button, 0, 0)
-        translation_buttons.addWidget(self.translation_select_button, 0, 1)
-        translation_buttons.addWidget(self.translation_region_button, 1, 0)
-        translation_buttons.addWidget(self.translation_clear_button, 1, 1)
-        translation_buttons.addWidget(self.translation_undo_button, 2, 0)
-        translation_buttons.addWidget(self.translation_reset_button, 2, 1)
+        first_width = self.translation_whole_button.sizeHint().width()
+        self.translation_region_button.setMinimumWidth(first_width)
+        self.translation_undo_button.setMinimumWidth(first_width)
+        translation_buttons.addRow(self.translation_whole_button, self.translation_select_button)
+        translation_buttons.addRow(self.translation_region_button, self.translation_clear_button)
+        translation_buttons.addRow(self.translation_undo_button, self.translation_reset_button)
         translation_layout.addLayout(translation_buttons)
         self.translation_status = QtWidgets.QLabel()
         self.translation_status.setWordWrap(True)
@@ -867,7 +888,7 @@ class ControlDock:
         self.translation_vector_length_spin.valueChanged.connect(self.owner._on_translation_vector_length)
         self.translation_dx_spin.valueChanged.connect(self.owner._on_translation_components_changed)
         self.translation_dy_spin.valueChanged.connect(self.owner._on_translation_components_changed)
-        layout.addWidget(self.translation_section)
+        self.experimental_section.add_section(self.translation_section)
         self.owner._sync_translation_controls()
 
         layout.addWidget(self.experimental_section)
@@ -1010,6 +1031,7 @@ class ControlDock:
         self.guide_label_combo.addItem("Direction [uvw]", "direction")
         self.guide_label_combo.currentIndexChanged.connect(self.owner._on_guide_options)
         labels = QtWidgets.QFormLayout()
+        labels.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         labels.addRow("Labels", self.guide_label_combo)
         layout.addLayout(labels)
         anchor = QtWidgets.QHBoxLayout()
@@ -1032,6 +1054,7 @@ class ControlDock:
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         target = QtWidgets.QFormLayout()
+        target.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         target.addRow("Align", self.guide_align_combo)
         layout.addLayout(target)
         buttons = QtWidgets.QHBoxLayout()

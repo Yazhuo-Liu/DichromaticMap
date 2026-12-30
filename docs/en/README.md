@@ -141,7 +141,7 @@ button for an image containing only the visible atom symbols; see
 FCC ⟨110⟩ at the Σ9 preset, with the plot on the left and controls on the right.
 
 The scrollable `Controls` panel is on the right. Switch the tabs at the top to
-move between `ORIENTATION` and `LAYERS`. Click a section heading to expand or
+move between `ORIENTATION`, `GUIDES` and `LAYERS`. Click a section heading to expand or
 collapse it. `GB / VECTOR` starts open; `VIEW / PERFORMANCE`, `NEAR-CSL` and
 `MANUAL COMMON CELL` start collapsed. Scroll down to reach the status card
 and export button.
@@ -149,9 +149,10 @@ and export button.
 | Area | Use it to |
 | --- | --- |
 | `ORIENTATION` | Choose FCC/BCC/SC, a viewing axis, a CSL preset or a custom angle; rotate the display |
+| `GUIDES` | Show edge-on plane traces and label them by plane or direction |
 | `LAYERS` | Show individual G1/G2 axial layers and the automatic common cell |
 | `GB / VECTOR` | Pick a GB reference line, clip either grain to its sides, or measure a vector |
-| `TRANSLATION` | Move G1 or G2 as a whole, or move only its atoms in a selected rectangle |
+| `Experimental` | Analyze GB periodicity, local registry and dislocation geometry. Open `Translation` to move a whole grain or a selected region |
 | `VIEW / PERFORMANCE` | Use `VIEW` for navigation and reference axes, `PERFORMANCE` for `CPU workers`, and `APPEARANCE` for grain colors, layer symbols and sizes |
 | `NEAR-CSL` | Enable local near-pair matching |
 | `MANUAL COMMON CELL` | Select four common sites, count atoms, and optionally apply selected-cell strain |
@@ -358,8 +359,8 @@ atom positions before picking.
 
 ## Crystal guides
 
-1. Open `VIEW / PERFORMANCE` → `VIEW` → `Crystal guides` on desktop or
-   `CRYSTAL GUIDES` in the web app. Turn on `Show guides` (off by default).
+1. Open the `GUIDES` tab between `ORIENTATION` and `LAYERS`.
+   Turn on `Show guides` (off by default).
 2. Select {100}, {110}, {111} or {112} independently for each grain. Only
    planes containing that grain's viewing axis have edge-on traces. Unavailable
    families are disabled. Both grains initially select {100} and {111}.
@@ -466,9 +467,25 @@ translation along that candidate in G1 a₀. A common period along the actual
 GB requires a separate test. Sessions retain B1, B2 and the index limit.
 Plane assignments are recomputed on load.
 
-### Same-layer recurrence along a GB
+<a id="gui-experimental"></a>
 
-With a line defined, open `GB periodicity`. Set `Max length` (default 150, range
+### Experimental
+
+Define a GB for analyses A, B, C1 and C2. All lengths use G1 a₀, with t along B1→B2
+and n pointing left. These analyses leave the lattice, positions and deformation
+unchanged. Results clear on input changes and can be exported as CSV. The separate
+[Translation](#gui-translation) control moves atoms and saves the moves in the session.
+
+Clear **Show experimental overlays** at the top of **Experimental** to hide
+repeat vectors, symmetry cell previews, local registry marks, plane traces and
+crossings, the translation selection and the λ/Λ markers on E(L). Check it again
+to restore the overlays enabled in each panel. The GB, crystal guides, accepted
+manual cell and E(L) curve stay visible. Toggling keeps results and selections
+and leaves all applied translations in place.
+
+#### A · GB periodicity
+
+Open `Experimental` → `A · GB periodicity`. Set `Max length` (default 150, range
 1–1000) and `Tolerance` (default 0.1, range 0–0.5), then click `Analyze`.
 All lengths use G1 a₀. The scan follows the actual B1→B2 direction even when
 no low-index plane fits. Each translation has zero axial displacement in
@@ -482,11 +499,18 @@ list applies only to the specified range and tolerance. Zero tolerance allows
 floating-point roundoff. Small residuals alone cannot establish an exact CSL
 or a two-dimensional interface period.
 
-- Each return gives the step count and primitive step in each reference lattice,
-  integer layer coordinates k, and actual vector **v** in analysis coordinates.
+- The list starts with **G1 ∶ G2** step counts m ∶ n. Each count is the gcd of
+  the two integer coordinates k in that grain's primitive layer basis. Multiples
+  such as 2 ∶ 5 and 4 ∶ 10 stay distinct. Select a return to see the reference
+  directions and actual translations **v** in analysis coordinates.
   With s = **v**·**t** and q = **v**·**n**, the differences are Δt = s₁ − s₂ and
-  Δn = q₁ − q₂. The relative misfit f = 2Δt/(s₁ + s₂) appears as a percentage.
-  CSV stores `misfit` as a fraction.
+  Δn = q₁ − q₂. The projected primitive row steps p₁ = s₁/m and p₂ = s₂/n
+  measure distances along the GB. Interplanar spacing dₕₖₗ measures distance
+  along a plane normal. Even when m p₁/(n p₂) = 1, check the normal mismatch.
+  Relative misfit f = 2Δt/(s₁ + s₂) appears as a percentage and as a fraction
+  in CSV. The list displays E ≈ 0 within roundoff. Details and CSV retain the
+  measured errors. CSV includes `m,n,p1,p2,ratio,separation`, with the last
+  two fields giving the span ratio and |**v**₁ − **v**₂|.
 - `Show vectors` overlays both translations and L**t** from B1. `Fit view` changes
   the view. `Matches CSV` saves the accepted returns. The analysis preserves
   uniform deformations and atomic positions. Rigid shifts cancel. Rectangular
@@ -505,13 +529,34 @@ E ≈ 0.02034503 and f ≈ −0.66226%. The two candidate traces have same-layer
 steps √6/2 and √38/2. Their irrational ratio √(19/3) would preclude an exact
 finite common translation along those traces even if made strictly parallel.
 
-<a id="gui-experimental"></a>
+##### Automatic symmetry completion of the selected edge
 
-### Experimental
+When the scan finishes or you select a return in the list or on E(L), the viewer
+uses its two actual translations as the first edge and checks shared crystal
+symmetries for an independent second edge. `Show symmetry cell` starts on.
+G1 has a solid outline and G2 a dashed one. Switch placements in `Second edge`.
+`Fit cell` frames the outlines. If no symmetry qualifies, you can still pick
+three vertices manually and complete the parallelogram.
 
-Define a GB first. All lengths use G1 a₀, with t along B1→B2 and n pointing left.
-Analyses read the current geometry without changing the lattice, positions or deformation.
-Results are transient, clear on input changes and can be exported as CSV.
+Reverse the families above and use the bisector of G1 (3 −3 −1) and G2 (1 −1 −1).
+The first return is 2 ∶ 5. Reflection across the analysis x axis with grain
+exchange gives second edges 5 × a₁/2 [−1 1 2] in G1 and 2 × a₂/2 [−1 1 6] in G2.
+Reflection across y reverses these edges. Both placements have 40 atoms per
+grain in layer zero under half-open counting. The first edge ends at a pair
+separated by about 0.04069006 a₀.
+
+- B1 and B2 set the analysis direction and may lie between atoms. The preview
+  starts at the two layer-zero origins, including any rigid shifts. For an initial
+  offset δ₀ at C1, the C2 offset is δ₀ + **v**₁ − **v**₂. The readout lists all
+  four pair distances. Grains with different structures or axes use projected columns.
+- `Use cell` copies both sets of actual vertices into an empty manual selection
+  on the original, unmoved lattices and starts counting. C1 and C2 must coincide
+  or be unique mutual nearest neighbors within `Local pair distance`. Generated
+  corners C3 and C4 outside the pairing test are flagged. You can then enable
+  Near-CSL for optional manual strain fitting.
+- Previewing leaves the lattice intact. A candidate need not be an exact common
+  cell. Other second edges remain available manually. For instance, a₁/2 [−8 8 2]
+  in G1 and a₂/2 [−7 7 6] in G2 yield 50 atoms per grain without this symmetry.
 
 #### B · Local registry
 
@@ -762,7 +807,7 @@ The apply/restore workflow below preserves its own paired selection.
 
 ## Translating a grain or a local region
 
-The desktop viewer and web app both provide a `TRANSLATION` section.
+Open `Experimental` → `Translation` in either viewer.
 Choose **G1** or **G2** and enter **Shift x / a₀** and **Shift y / a₀**. These are
 absolute offsets in the physical analysis axes, before `Display rotation`;
 rotating the view does not rotate the displacement you entered.
@@ -796,7 +841,7 @@ Panning or zooming regenerates the same displaced structure, including atoms
 that moved into the view from outside it.
 
 To define a shift using a vector, pick **P1**, then **P2** with `Measure vector`,
-and click `Use measured vector` in `TRANSLATION`. This copies the direction
+and click `Use measured vector` in `Translation`. This copies the direction
 P1 → P2 and its **in-plane** length into the shift controls. Edit
 `Vector length / a₀` to scale that direction; a negative length reverses it.
 Then click `Set rectangle shift` or `Set whole-grain shift` to apply the result.
@@ -1019,6 +1064,7 @@ import numpy as np
 from dichromatic_map import bicrystal
 from dichromatic_map.boundary import boundary_options, index_boundary
 from dichromatic_map.recurrence import recurrence, recurrence_curve_csv
+from dichromatic_map.symmetry_cells import symmetry_cells
 from dichromatic_map.registry import registry
 from dichromatic_map.primary import primary
 from dichromatic_map.secondary import secondary
@@ -1037,6 +1083,9 @@ for row in scan["matches"]:
 curve_csv = recurrence_curve_csv(scan)
 
 reference = scan["matches"][0]
+preview = symmetry_cells(pair, 22., F, gb, reference)
+for cell in preview["candidates"]:
+    print(cell["label"], cell["steps"], cell["atoms"])
 for analyze in (registry, primary, secondary):
     result = analyze(pair, 22., F, gb, reference=reference)
     print(result["summary"])

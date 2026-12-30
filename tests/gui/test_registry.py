@@ -16,6 +16,7 @@ def strip(window, mode="inclination"):
     controls = window.controls
     assert not controls.experimental_section.isExpanded()
     controls.experimental_section.toggle.click()
+    controls.registry_section.toggle.click()
     assert not controls.registry.run.isEnabled()
     boundary = controls.gb_planes
     boundary.mode.setCurrentIndex(boundary.mode.findData(mode))

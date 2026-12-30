@@ -123,7 +123,7 @@ class RegistryPanel(QtWidgets.QWidget):
                 self.reference.setChecked(False)
             hint = "Select a minimum in GB periodicity to use it as a reference."
         else:
-            hint = f"GB repeat L = {selected['length']:.8g} a₀ · E = {selected['error']:.5g} a₀"
+            hint = self.owner.controls.gb_periodicity.reference_label()
         self.reference_hint.setText(hint)
         key = (id(state), self.owner._geometry_signature(), tuple(np.ravel(state.selected_points)),
                self._options())

@@ -308,7 +308,9 @@ pick; it is not a validity condition for saved vertices.
 in unstrained analysis coordinates, verified against the selected layer's
 offset and integer planar lattice coordinates. For two vertices it enumerates
 signed cubic coordinate permutations preserving the axial line, projects them
-into the plane, and verifies BOTH grain translation lattices. Each map must
+into the plane, and checks membership in the projected cubic groups of both
+grains. For example, a rectangular SC [125] layer has mirrors that do not
+extend to cubic operations preserving the [125] line. Each accepted map must
 have integer lattice coefficients with determinant ±1 in both grains.
 Operations may preserve grain labels or exchange them: the second edges are
 `bg=S ag` or `b1=S a2, b2=S a1`, respectively. These vector operations start at
@@ -763,6 +765,27 @@ tail. Detection is independent of plot sampling. Over 100000 strip sites in
 one grain or 24000 merged intervals, the viewer requests a shorter scan.
 Schema 8 saves `gb_max_length` and `gb_tolerance` (defaults 150 and 0.1).
 Results are recomputed on demand.
+
+### Automatic symmetry cells from a GB return
+
+`symmetry_cells.py` validates the selected minimum against the current geometry
+with `read_motif` and uses the manual completion routine's `_symmetry_steps`.
+Let Bᵢ be the oriented, undeformed layer bases, π preserve or exchange the grains,
+and Q₀ be the reference operation in the plane. Both Mᵢ = Bᵢ⁻¹ Q₀ Bπ(i) must
+be integer matrices with determinant ±1. With deformation gradients Fᵢ,
+a single orthogonal Q must satisfy Q Fπ(i) = Fᵢ Q₀ in both grains.
+The two coefficient columns are kᵢ and Mᵢ kπ(i), retaining the full step counts.
+Their determinants must have the same nonzero sign. Their absolute values give
+the half-open counts in layer zero. This checks the in-plane actions of the
+crystal operations and does not prove three-dimensional periodicity.
+
+The preview starts at each grain's layer-zero origin C1. It favors more matched
+corners, then fewer total layer sites, then the smaller maximum C1-to-C3 distance.
+It retains opposite placements separately. The pairing test checks a 3×3 stencil
+around rounded coordinates in a Gauss-reduced basis for each competing axial
+coset, restricted to the same layer for identical grains. Previewing never
+invokes the strain fitter. Explicit acceptance passes both sets of original
+coordinates to the manual cell workflow.
 
 ## Equal axial shifts in the experimental analysis
 

@@ -64,14 +64,16 @@ class RecurrenceCurve(QtWidgets.QWidget):
         self.export = QtWidgets.QPushButton("Curve CSV…")
         self.export.setToolTip("Export all curve samples")
         self.export.clicked.connect(lambda: panel._choose_csv(curve=True))
-        controls.addWidget(self.focus)
-        controls.addWidget(self.reset)
-        controls.addWidget(self.export)
+        for button in (self.focus, self.reset, self.export):
+            button.setStyleSheet("padding: 2px 3px; font-size: 9pt")
+            controls.addWidget(button)
         layout.addLayout(controls)
 
     def set_markers(self, markers):
         """C2 reference lengths are annotations, independent of the E minima."""
+        plot = self.panel.owner.plot
         for marker in self.markers:
+            plot.set_experimental_item_active(marker, False)
             self.graph.removeItem(marker)
         self.markers.clear()
         for i, item in enumerate(markers):
@@ -84,6 +86,7 @@ class RecurrenceCurve(QtWidgets.QWidget):
             )
             marker.setToolTip(f"{item['label']} = {item['length']:.8g} a₀")
             self.graph.addItem(marker, ignoreBounds=True)
+            plot.set_experimental_item_active(marker, True)
             self.markers.append(marker)
         self._layout_markers()
 

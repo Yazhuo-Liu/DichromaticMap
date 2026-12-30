@@ -183,7 +183,7 @@ class RegistryPanel extends GBExperiment {
     box.disabled = !match;
     if (!match) box.checked = false;
     $("registry-ref-info").textContent = match
-      ? "Selected repeat L = " + match.length.toFixed(7) + " a₀. Ordered pairing uses its row directions when checked."
+      ? "GB repeat · G1 ∶ G2\n" + match.label + "\nOrdered pairing uses its row directions when checked."
       : "GB periodicity supplies an optional reference. Ordered pairing otherwise uses indexed traces.";
     super.update();
   }
@@ -273,7 +273,7 @@ class SelectedRepeatPanel extends GBExperiment {
   update() {
     const match = currentPeriodMatch();
     $(this.name+"-ref-info").textContent = match
-      ? "Selected repeat L = " + match.length.toFixed(7) + " · E = " + match.error.toPrecision(5)
+      ? "GB repeat · G1 ∶ G2\n" + match.label
       : "";
     super.update();
   }
@@ -401,6 +401,7 @@ class SecondaryPanel extends SelectedRepeatPanel {
     $("secondary-mode").addEventListener("change", () => this.update());
     $("secondary-markers").addEventListener("change",drawPeriodPlot);
     $("secondary-view").addEventListener("click", () => {
+      $("experimental").open = true;
       $("gb-periodicity").open = true;
       drawPeriodPlot();
       $("gb-curve").scrollIntoView({block:"center"});
@@ -472,3 +473,134 @@ class SecondaryPanel extends SelectedRepeatPanel {
 const secondaryPanel = new SecondaryPanel();
 experiments.push(secondaryPanel);
 secondaryPanel.update();
+
+// A selected return defines an actual first edge in each grain. Only an
+// explicit transfer copies the two polygons into the editable manual cell.
+class SymmetryPreview {
+  constructor() {
+    $("local-distance").addEventListener("input", () => this.update());
+    $("symmetry-choice").addEventListener("change", () => this.select());
+    $("symmetry-show").addEventListener("change", scheduleDraw);
+    $("symmetry-fit").addEventListener("click", () => this.fit());
+    $("symmetry-use").addEventListener("click", () => this.use());
+  }
+  clear() {
+    if (this.job) {
+      this.job = null;
+      scheduleDraw();
+    }
+    $("symmetry-options").classList.add("hidden");
+    $("symmetry-use").disabled = true;
+    $("symmetry-message").textContent = "";
+    $("symmetry-fit-hint").textContent = "";
+  }
+  active(job) {
+    return job && job === this.job && job.reference === currentPeriodMatch()
+      && job.cutoff === Number($("local-distance").value);
+  }
+  selected() {
+    if (!this.active(this.job)) return null;
+    return this.job.result?.candidates[Number($("symmetry-choice").value)] || null;
+  }
+  update() {
+    const reference = currentPeriodMatch();
+    if (!reference) {
+      if (this.job) this.clear();
+      return;
+    }
+    if (this.active(this.job)) {
+      this.updateTransfer();
+      return;
+    }
+    const sameEdge = reference === this.job?.reference;
+    const chosenVertices = sameEdge ? this.job.chosenVertices : null;
+    this.clear();
+    if (!sameEdge && this.transferred) {
+      this.transferred = false;
+      $("symmetry-show").checked = true;
+    }
+    const cutoff = Number($("local-distance").value);
+    const job = this.job = {reference, cutoff, chosenVertices};
+    if (!(cutoff >= .0001 && cutoff <= .5)) {
+      $("symmetry-message").textContent = "Enter a local pair distance from 0.0001 to 0.5 a₀.";
+      return;
+    }
+    $("symmetry-message").textContent = "Checking symmetry-related edges…";
+    this.compute(job);
+  }
+  async compute(job) {
+    try {
+      const result = await request("symmetry_cells", {...periodInput(),reference:job.reference,cutoff:job.cutoff});
+      if (!this.active(job)) return;
+      job.result = result;
+      $("symmetry-message").textContent = result.message;
+      if (!result.candidates.length) return;
+      const choices = $("symmetry-choice");
+      choices.replaceChildren(...result.candidates.map((choice,i) => new Option(choice.label,String(i))));
+      // A cutoff change may reorder candidates. Preserve the actual polygons.
+      const index = result.candidates.findIndex(c => JSON.stringify(c.vertices) === job.chosenVertices);
+      choices.value = String(Math.max(0,index));
+      $("symmetry-options").classList.remove("hidden");
+      this.select();
+    } catch (error) {
+      if (this.active(job)) $("symmetry-message").textContent = boundaryError(error);
+    }
+  }
+  select() {
+    const cell = this.selected();
+    if (!cell) return;
+    this.job.chosenVertices = JSON.stringify(cell.vertices);
+    $("symmetry-choice").title = cell.label;
+    $("symmetry-detail").textContent = cell.summary;
+    $("symmetry-fit-hint").textContent = "";
+    this.updateTransfer();
+    scheduleDraw();
+  }
+  updateTransfer() {
+    const cell = this.selected();
+    const reason = !cell ? ""
+      : state.manualFit || state.nearCell || uniformStrainBlocked()
+        ? "Restore the original unstrained lattices and reset moves before using this cell."
+      : state.manual.length ? "Clear the current vertices in Manual common cell first."
+      : !cell.eligible ? "Preview only. The cell does not meet the pairing criteria."
+      : "";
+    $("symmetry-use").disabled = !cell || !!reason;
+    $("symmetry-hint").textContent = reason || "Use cell copies both sets of vertices to Manual common cell without applying strain.";
+  }
+  underlay(c) {
+    if (!$("symmetry-show").checked) return;
+    const cell = this.selected();
+    if (!cell) return;
+    drawPolygon(c,cell.vertices[0],state.colors[0],[],null,2.6);
+    drawPolygon(c,cell.vertices[1],state.colors[1],[8,5],null,2.2);
+  }
+  fit() {
+    const cell = this.selected();
+    if (!cell) return;
+    $("symmetry-show").checked = true;
+    $("symmetry-fit-hint").textContent = fitPoints(cell.vertices.flat()) ? ""
+      : "The cell exceeds the 5× field. Some vertices are outside the view.";
+    scheduleDraw();
+  }
+  async use() {
+    this.updateTransfer();
+    if ($("symmetry-use").disabled) return;
+    const cell = this.selected();
+    state.manual = cell.sources.map((source,i) => {
+      const endpoints = cell.vertices.map(polygon => polygon[i].slice());
+      const position = endpoints[0].map((x,j) => (x+endpoints[1][j])/2);
+      return {source, endpoints, position, layer:0, ...(metadata.homophase === false ? {layer2:0} : {})};
+    });
+    state.manualLocalCutoff = null;
+    $("manual-info").dataset.count = "Counting atoms…";
+    this.transferred = true;
+    $("symmetry-show").checked = false;
+    setMode("idle");
+    $("manual-panel").open = true;
+    $("manual-info").scrollIntoView({block:"nearest"});
+    await countManual({preserveVertices:true});
+  }
+}
+
+const symmetryPreview = new SymmetryPreview();
+experiments.push(symmetryPreview);

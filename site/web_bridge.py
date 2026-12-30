@@ -15,6 +15,7 @@ import numpy as np
 from dichromatic_map.appearance import default_layer_symbols
 from dichromatic_map.boundary import boundary_options, index_boundary
 from dichromatic_map.recurrence import recurrence, recurrence_csv
+from dichromatic_map.symmetry_cells import symmetry_cells
 from dichromatic_map.registry import registry, registry_csv
 from dichromatic_map.primary import primary, primary_csv
 from dichromatic_map.secondary import secondary, secondary_csv
@@ -287,6 +288,15 @@ def _recurrence(request):
     return result
 
 
+def _symmetry_cells(request):
+    return symmetry_cells(
+        _crystal(request), request["angle"], _array(request["deformations"]),
+        _array(request["boundary"]), request.get("reference"),
+        translations=request.get("translations"), grain_displacements=request.get("grain_displacements"),
+        cutoff=request.get("cutoff", .1),
+    )
+
+
 def _registry(request):
     result = registry(
         _crystal(request), request["angle"], _array(request["deformations"]), request["boundary"],
@@ -524,7 +534,7 @@ def _load_session(request):
 _ACTIONS = {
     "metadata": _metadata, "render": _render,
     "boundary_options": _boundary_options, "index_boundary": _index_boundary,
-    "recurrence": _recurrence,
+    "recurrence": _recurrence, "symmetry_cells": _symmetry_cells,
     "registry": _registry,
     "primary": _primary,
     "secondary": _secondary,

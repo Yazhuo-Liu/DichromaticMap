@@ -116,6 +116,18 @@ try:
 
         gui.wait_for(window, last_layer_is_visible, timeout=5, diagnostics=diagnostics)
     assert scroll.verticalScrollBar().value() > 0, diagnostics()
+
+    # The minimal font reproduces the wide tab labels seen on Windows CI.
+    # All three titles must fit at the narrowest dock width without scrolling
+    # or eliding the text.
+    window.resizeDocks([dock], [dock.minimumWidth()], QtCore.Qt.Horizontal)
+    tabs = controls.orientation_layers_tabs
+    tabs.setCurrentIndex(1)
+    gui.settle(window)
+    bar = tabs.tabBar()
+    assert bar.sizeHint().width() <= bar.width(), (bar.sizeHint(), bar.size())
+    for index in range(bar.count()):
+        assert bar.rect().contains(bar.tabRect(index)), (bar.rect(), bar.tabRect(index))
 finally:
     gui.close()
 """, str(Path(__file__).with_name("conftest.py")), qt_platform],

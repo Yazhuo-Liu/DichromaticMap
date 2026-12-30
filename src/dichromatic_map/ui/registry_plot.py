@@ -32,7 +32,7 @@ class RegistryOverlay:
         if result is None:
             self._result = None
             for item in self.items:
-                item.hide()
+                self.plot.set_experimental_item_active(item, False)
             return
         angle = self.plot.owner.state.display_rotation_deg
         if result is not self._result or angle != self._angle:
@@ -49,9 +49,9 @@ class RegistryOverlay:
             self.arrows.setData(*links.T, connect="pairs")
             self.plot._set_scatter(self.coincident, tips[np.linalg.norm(d, axis=1) < 1e-12])
             self.plot._set_scatter(self.unmatched, [u["point"] for u in result["unmatched"]])
-            for item in self.items:
-                item.show()
-        self.selected.setVisible(index >= 0)
+            for item in (self.band, self.arrows, self.coincident, self.unmatched):
+                self.plot.set_experimental_item_active(item, True)
+        self.plot.set_experimental_item_active(self.selected, index >= 0)
         if index >= 0:
             row = result["pairs"][index]
             self.plot._set_scatter(self.selected, [row["p1"], row["p2"]])

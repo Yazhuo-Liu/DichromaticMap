@@ -124,9 +124,9 @@ QT_QPA_PLATFORM=offscreen python -m dichromatic_map --workers 1 --save pattern.p
 | 位置 / 面板 | 用途 |
 | --- | --- |
 | 图标题、坐标轴和图例 | 查看晶格、晶轴、角度、当前 Near-CSL 状态，以及颜色和层符号 |
-| `ORIENTATION` / `LAYERS` 页签 | 切换晶体取向设置与逐层显示设置，默认打开 `ORIENTATION` |
+| `ORIENTATION` / `GUIDES` / `LAYERS` 页签 | 切换晶体取向、晶面辅助线与逐层显示设置，默认打开 `ORIENTATION` |
 | `GB / VECTOR` | 选择 GB 参考线、测量向量；相关选项随选点操作出现 |
-| `TRANSLATION` | 整体平移 G1/G2，或只移动矩形区域内所选晶粒的原子 |
+| `Experimental` | 查看晶界周期、局部配准和位错几何候选。进入 `Translation` 可整体或局部平移晶粒 |
 | `VIEW / PERFORMANCE` | `VIEW` 调整视野和参考轴显示，`PERFORMANCE` 设置 `CPU workers`，`APPEARANCE` 设置晶粒颜色、层符号和大小 |
 | `NEAR-CSL` | 局部近邻配对 |
 | `MANUAL COMMON CELL` | 选四点、计数，以及对局部配对胞施加应变 |
@@ -303,8 +303,7 @@ GB 两侧显示开关还会进一步筛选这些原子和共同点。手动胞�
 
 ## 晶面辅助线
 
-1. 桌面端打开 `VIEW / PERFORMANCE` → `VIEW` → `Crystal guides`，网页端展开
-   `CRYSTAL GUIDES`，勾选 `Show guides`。辅助线默认关闭。
+1. 在顶部 `ORIENTATION` 和 `LAYERS` 之间打开 `GUIDES` 页签，勾选 `Show guides`。辅助线默认关闭。
 2. 分别为 G1、G2 勾选 {100}、{110}、{111}、{112}。默认勾选 {100} 和 {111}。
    只有包含该晶粒观察轴的晶面才显示迹线。没有满足条件的成员时，对应选项不可用。
    例如沿 [111] 观察时可选 {110} 或 {112}。
@@ -387,9 +386,22 @@ GB 两侧显示开关还会进一步筛选这些原子和共同点。手动胞�
 `Trace repeat` 是沿候选迹线且保持轴向层的最短布拉菲平移长度，单位取 G1 的 a₀。
 该读数本身不能证明沿实际 GB 存在公共周期。会话保存 B1、B2 及指数上限，重新打开后按晶格重算标定。
 
-### 沿晶界的保层周期分析
+<a id="gui-experimental"></a>
 
-定线后展开 `GB periodicity`，设置 `Max length`（默认 150，范围 1–1000）
+### Experimental 实验分析
+
+定线后，A、B、C1 和 C2 读取当前双晶，长度单位为 G1 的 a₀，正切向沿 B1→B2，正法向朝左。
+分析不修改原子位置、晶格参数或应变。结果随输入变化失效，未写入会话，可导出为 CSV。
+同栏的 [Translation](#gui-translation) 用于主动移动原子，平移记录会保存到会话中。
+
+取消勾选 **Experimental** 顶部的 **Show experimental overlays**，可同时隐藏周期矢量、
+对称晶胞预览、局部配对标记、晶面迹线及交点、平移选框，以及 E(L) 上的 λ/Λ 标记。
+重新勾选后，按各子项当前的显示设置恢复。开关保留计算结果和选中项，不撤销已施加的平移。
+晶界基准线、晶体辅助线、已采用的手动晶胞和 E(L) 曲线仍按原设置显示。
+
+#### A · GB periodicity 沿晶界的保层周期分析
+
+展开 `Experimental` → `A · GB periodicity`，设置 `Max length`（默认 150，范围 1–1000）
 和 `Tolerance`（默认 0.1，范围 0–0.5），点击 `Analyze`。长度均以 G1 的 a₀ 为单位。
 搜索沿实际 B1→B2 方向进行，无需先确定整数晶面。每个晶粒内只允许轴向位移为零的平移，
 即使投影重合也不允许换层。两侧材料或晶轴不同的情况下，各自保层，未假定两侧轴向周期相同。
@@ -400,9 +412,14 @@ GB 两侧显示开关还会进一步筛选这些原子和共同点。手动胞�
 并要求两侧平移均非零。没有命中只表示当前范围和容差下未找到候选。
 容差为零时仍允许浮点舍入误差。单个小残差不能证明精确 CSL 或晶界的二维周期性。
 
-- 选中候选可查看每侧原始参考晶格的最短步长与步数、层内基底的整数系数 k、分析坐标中的实际平移 **v**。
+- 每项以 **G1 ∶ G2** 的整数步数 m ∶ n 开头。步数取各自原胞层内基底整数系数 k 的最大公约数，
+  保留倍次，如 2 ∶ 5 和 4 ∶ 10。选中后可查看对应晶向和两侧的实际平移 **v**。
+  p₁ = s₁/m、p₂ = s₂/n 是各自最短保层行步在晶界上的投影，区别于沿面法向的晶面间距 dₕₖₗ。
+  m p₁/(n p₂) 衡量两侧切向跨度的接近程度。即使该比值为 1，仍需检查法向差。
   s = **v**·**t**，q = **v**·**n**。Δt = s₁ − s₂，Δn = q₁ − q₂。
   相对失配 f = 2Δt/(s₁ + s₂)。界面显示百分数，CSV 中的 `misfit` 为无量纲小数。
+  列表将舍入误差范围内的 E 显示为 ≈ 0，详情和 CSV 保留残差。CSV 还记录
+  `m,n,p1,p2,ratio,separation`，其中最后两列为切向跨度比和 |**v**₁ − **v**₂|。
 - `Show vectors` 从 B1 叠加两侧平移和理想的 L**t**，`Fit view` 调整视野。
   `Matches CSV` 导出全部合格候选。分析保留当前均匀变形和原子坐标，整体平移不影响结果。
   局部矩形位移破坏平移对称性，存在这类位移时分析暂停。
@@ -418,12 +435,26 @@ L ≈ 6.14406918，E ≈ 0.02034503，f ≈ −0.66226%。
 两候选晶面迹线的保层步长分别为 √6/2 与 √38/2，比值 √(19/3) 为无理数。
 即使两条迹线严格平行，也无法靠有限次整数平移实现沿该方向的精确匹配。
 
-<a id="gui-experimental"></a>
+##### 根据第一条边自动对称补胞
 
-### Experimental 实验分析
+分析完成、切换下拉选项或点击 E(L) 极小值后，程序自动以该项的两侧实际平移为第一条边，
+用两晶粒共有的对称操作补出独立的第二条边。`Show symmetry cell` 默认开启。
+G1 用实线，G2 用虚线。`Second edge` 可切换摆放方式，`Fit cell` 只调整视野。
+无有效解时，可在手动选胞中选三个顶点，再按平行四边形补全。程序不会自行寻找无关的第二条边。
 
-先定义晶界。下列分析读取当前双晶，距离单位为 G1 的 a₀，正切向沿 B1→B2，正法向朝左。
-分析不修改原子位置、晶格参数或应变。结果随输入变化失效，未写入会话，数值可导出为 CSV。
+例如交换上述输入面族，取 G1 (3 −3 −1) 和 G2 (1 −1 −1) 的角平分线，首项为 2 ∶ 5。
+关于分析 x 轴镜像并交换 G1/G2 后，第二条边分别为 G1 的 5 × a₁/2 [−1 1 2] 和
+G2 的 2 × a₂/2 [−1 1 6]。关于 y 轴镜像则得到相反的第二条边。两种摆放在第 0 层
+均为每侧 40 个原子（半开计数），第一条边末端的原子间距约为 0.04069006 a₀。
+
+- B1 和 B2 定义分析方向，可以落在原子之间。自动胞分别从两晶粒第 0 层的原点 C1 出发，
+  保留已有整体平移。若起始错位为 δ₀，C2 的错位为 δ₀ + **v**₁ − **v**₂。
+  详情列出 C1 至 C4 各对原子的间距。异相或异轴时按投影柱检查配对。
+- `Use cell` 将两侧四个实际顶点转入手动选胞并启动计数。原始晶格无应变、无移动、
+  手动选区为空时可用。C1、C2 需重合或在 `Local pair distance` 内互为唯一最近邻。
+  C3、C4 由对称操作生成，未通过配对检查时会提示。可在转入后开启 Near-CSL 并单独选择是否施加应变。
+- 预览不改变点阵，也不证明原始点阵具有精确公共周期。另选非对称相关的第二条边仍可得其他胞，
+  如 G1 的 a₁/2 [−8 8 2] 和 G2 的 a₂/2 [−7 7 6] 可构成每层各 50 个原子的手动胞。
 
 #### B · Local registry 局部配准
 
@@ -644,7 +675,7 @@ L ≈ 6.14406918，E ≈ 0.02034503，f ≈ −0.66226%。
 
 ## 整体平移与局部区域平移
 
-网页版和桌面 App 都提供 `TRANSLATION` 面板。先选择 **G1** 或 **G2**，再输入
+打开 `Experimental` → `Translation`。先选择 **G1** 或 **G2**，再输入
 **Shift x / a₀** 和 **Shift y / a₀**。输入值是显示旋转前分析坐标中的绝对偏移；
 改变 `Display rotation` 只旋转视图，不改变所输入位移的物理方向。
 
@@ -668,7 +699,7 @@ L ≈ 6.14406918，E ≈ 0.02034503，f ≈ −0.66226%。
 平移、缩放视野时仍会生成相同结构，也能正确显示从视野外移入的原子。
 
 要用向量定义位移，先用 `Measure vector` 依次选择 **P1**、**P2**，再点击
-`TRANSLATION` 中的 `Use measured vector`。它会复制 P1 → P2 的方向和**平面投影长度**，
+`Translation` 中的 `Use measured vector`。它会复制 P1 → P2 的方向和**平面投影长度**，
 填入位移控件。修改 `Vector length / a₀` 可沿该方向设定长度，负值表示反向；
 然后点击 `Set rectangle shift` 或 `Set whole-grain shift` 应用。
 方向使用物理 x/y 坐标，不受显示旋转影响；P2 的轴向周期像只改变面外分量，不改变这里的平移。
@@ -842,6 +873,7 @@ import numpy as np
 from dichromatic_map import bicrystal
 from dichromatic_map.boundary import boundary_options, index_boundary
 from dichromatic_map.recurrence import recurrence, recurrence_curve_csv
+from dichromatic_map.symmetry_cells import symmetry_cells
 from dichromatic_map.registry import registry
 from dichromatic_map.primary import primary
 from dichromatic_map.secondary import secondary
@@ -860,6 +892,9 @@ for row in scan["matches"]:
 curve_csv = recurrence_curve_csv(scan)
 
 reference = scan["matches"][0]
+preview = symmetry_cells(pair, 22., F, gb, reference)
+for cell in preview["candidates"]:
+    print(cell["label"], cell["steps"], cell["atoms"])
 for analyze in (registry, primary, secondary):
     result = analyze(pair, 22., F, gb, reference=reference)
     print(result["summary"])

@@ -19,6 +19,14 @@ assert(/id="tutorial-bubble"[^>]*hidden/.test(markup), "Guide must start hidden"
 assert(/id="tutorial-highlight"[^>]*hidden/.test(markup), "Highlight must start hidden");
 assert(/id="tutorial-start"[^>]*disabled/.test(markup), "Wait for a working pattern before guiding interactions");
 
+test("tutorial selects the peer tab for each crystal control", () => {
+  for (const [target,tab] of [["angle-controls","orientation"], ["show-guides","guides"], ["layers-tab","layers"]]) {
+    assert.equal(tutorialSteps.find(step => step.target === target)?.tab,tab);
+    assert(markup.includes(`data-main-tab="${tab}"`));
+  }
+  assert(tutorialSteps.some(step => step.target === "translation-grain"));
+});
+
 const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
   Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 for (const [viewport, target, size, hasSpace] of [

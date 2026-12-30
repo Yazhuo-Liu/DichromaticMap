@@ -11,6 +11,7 @@ def run_core_contracts(bridge=None):
     from dichromatic_map.guides import crystal_guides
     from dichromatic_map.boundary import boundary_options, index_boundary
     from dichromatic_map.recurrence import recurrence
+    from dichromatic_map.symmetry_cells import symmetry_cells
     from dichromatic_map.registry import registry
     from dichromatic_map.primary import primary
     from dichromatic_map.secondary import secondary
@@ -42,7 +43,18 @@ def run_core_contracts(bridge=None):
     assert abs(row["length"] - 6.14406918065) < 1e-10
     assert abs(row["error"] - .020345030486) < 1e-10
     assert row["step1"] == "5 × a₁/2 [−1 1 2]" and row["step2"] == "2 × a₂/2 [−1 1 6]"
+    assert (row["m"], row["n"]) == (5, 2) and row["label"].startswith("5 ∶ 2 · ")
+    assert scan["matches"][1]["label"].startswith("10 ∶ 4 · ")
+    assert abs(row["ratio"] - 5*np.sqrt(6)/(2*np.sqrt(38))) < 1e-12
+    assert abs(row["separation"] - np.linalg.norm(np.subtract(row["v1"], row["v2"]))) < 1e-12
     assert np.allclose(scan["error"], np.maximum(scan["d1"], scan["d2"]), atol=1e-12, rtol=0)
+    cells_by_symmetry = symmetry_cells(pair, 22., gradients, line, row)["candidates"]
+    assert len(cells_by_symmetry) == 2
+    for candidate, sign in zip(cells_by_symmetry, (1, -1)):
+        assert candidate["atoms"] == [40, 40] and all(candidate["paired"])
+        vertices = np.asarray(candidate["vertices"])
+        np.testing.assert_allclose(vertices[:, 3], sign * vertices[::-1, 1] * [1., -1.], atol=1e-12)
+        np.testing.assert_allclose(vertices[:, 2], vertices[:, 1] + vertices[:, 3], atol=1e-12)
 
     # A quarter-spacing rigid shift in a finite SC strip must leave the
     # final G1 atom unmatched, with no pairing to a site outside the strip.

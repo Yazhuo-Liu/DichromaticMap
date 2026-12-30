@@ -638,9 +638,9 @@ function cellCorners(cell) {
     [origin[0] + c[0][0] + c[0][1], origin[1] + c[1][0] + c[1][1]],
     [origin[0] + c[0][1], origin[1] + c[1][1]]];
 }
-function drawPolygon(context, points, color, dash = [], fill = null) {
+function drawPolygon(context, points, color, dash = [], fill = null, width = 2) {
   if (points.length < 2) return;
-  context.save(); context.strokeStyle = color; context.lineWidth = 2;
+  context.save(); context.strokeStyle = color; context.lineWidth = width;
   context.setLineDash(dash); context.beginPath();
   points.forEach((point, i) => { const [x, y] = screen(point); if (!i) context.moveTo(x, y); else context.lineTo(x, y); });
   if (points.length === 4) context.closePath();
@@ -753,14 +753,14 @@ function drawGuideLabels(context, lines, r) {
   }
   context.restore();
 }
-function drawBoundary(context) {
+function drawBoundary(context, showExperimental) {
   const ends = clippedBoundary();
   if (ends) {
     context.save(); context.strokeStyle = "#17212b"; context.lineWidth = 2.4;
     context.beginPath(); context.moveTo(...ends[0]); context.lineTo(...ends[1]);
     context.stroke(); context.restore();
   }
-  if ($("gb-vectors").checked) drawRepeatVectors(context);
+  if (showExperimental && $("gb-vectors").checked) drawRepeatVectors(context);
   state.boundary.forEach((point, i) => {
     const [x, y] = screen(point);
     if (!inView(point)) return;
@@ -829,7 +829,10 @@ function draw() {
   ctx.clip();
   const guides = [...guideLines(), ...boundaryTraces()];
   drawGuideLines(ctx, guides);
-  for (const panel of experiments) panel.underlay?.(ctx);
+  const showExperimental = $("experimental-overlays").checked;
+  if (showExperimental) {
+    for (const panel of experiments) panel.underlay?.(ctx);
+  }
   drawAtoms(ctx);
   drawGuideLabels(ctx, guides, r);
   if (state.showCell) {
@@ -846,13 +849,15 @@ function draw() {
       ctx.fillText(`C${i + 1}`, x + 8, y - 7);
     });
   }
-  if (state.boundary.length) drawBoundary(ctx);
-  for (const panel of experiments) panel.draw(ctx);
-  if (state.translationCorners.length === 2 || (state.translationCorners.length === 1 && translationPreview)) {
-    const [xmin, xmax, ymin, ymax] = translationBounds(translationPreview ? [state.translationCorners[0], translationPreview] : state.translationCorners);
-    drawPolygon(ctx, [[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]], "#b7791f", [5, 3], "#fbbf241f");
-  } else if (state.translationCorners.length === 1) {
-    marker(ctx, ...screen(state.translationCorners[0]), 6, "+", "#b7791f", null, 2);
+  if (state.boundary.length) drawBoundary(ctx, showExperimental);
+  if (showExperimental) {
+    for (const panel of experiments) panel.draw?.(ctx);
+    if (state.translationCorners.length === 2 || (state.translationCorners.length === 1 && translationPreview)) {
+      const [xmin, xmax, ymin, ymax] = translationBounds(translationPreview ? [state.translationCorners[0], translationPreview] : state.translationCorners);
+      drawPolygon(ctx, [[xmin, ymin], [xmax, ymin], [xmax, ymax], [xmin, ymax]], "#b7791f", [5, 3], "#fbbf241f");
+    } else if (state.translationCorners.length === 1) {
+      marker(ctx, ...screen(state.translationCorners[0]), 6, "+", "#b7791f", null, 2);
+    }
   }
   if (state.atoms.length) {
     drawVector(ctx);
@@ -1029,6 +1034,8 @@ function updateSummary() {
     !state.nearEnabled && !state.manualFit ||
     !state.manual.some(v => v.source !== "CSL") && !state.manualFit;
   $("apply-strain").textContent = state.manualFit ? "Restore original local structure" : "Apply bulk strain to selected cell";
+  $("manual-near-hint").hidden = state.nearEnabled || state.manual.length !== 4 ||
+    !state.manual.some(vertex => vertex.source === "symmetry");
   $("manual-info").textContent = state.manual.length
     ? `Selected ${state.manual.length}/4 vertices in ${homophase ? `layer ${state.manual[0].layer + 1}` : `G1 layer ${state.manual[0].layer + 1} / G2 layer ${vertexLayer2(state.manual[0]) + 1}`}.\n${$("manual-info").dataset.count || "Continue around the perimeter in the same layer."}`
     : "No manual cell. Pick one layer; each grain is counted inside its own four actual atom vertices.";
@@ -1527,7 +1534,7 @@ function analysisCurrent(token) {
   return token.generation === analysisGeneration && analysisRequests.get(token.kind) === token.number &&
     token.signature === analysisSignature(token.kind);
 }
-async function countManual() {
+async function countManual({preserveVertices = false} = {}) {
   if (state.manual.length !== 4) return;
   const token = beginAnalysis("count");
   try {
@@ -1557,9 +1564,8 @@ async function countManual() {
     updateSummary(); setStatus("Manual cell counted");
   } catch (error) {
     if (!analysisCurrent(token)) return;
-    if (state.manualFit) {
-      // Counting is independent of a valid fit. Preserve its four vertices
-      // so the user can restore the original structure even after an error.
+    if (state.manualFit || preserveVertices) {
+      // Counting is independent of a valid fit or transferred symmetry cell.
       $("manual-info").dataset.count = "Count unavailable.";
     } else {
       state.manual.pop();
@@ -2062,11 +2068,27 @@ function rotationChanged(value) {
 $("rotation-number").addEventListener("change", () => rotationChanged($("rotation-number").value));
 $("rotation-slider").addEventListener("input", () => rotationChanged($("rotation-slider").value));
 $("rotation-reset").addEventListener("click", () => rotationChanged(0));
-document.querySelectorAll("[data-main-tab]").forEach(button => button.addEventListener("click", () => {
-  document.querySelectorAll("[data-main-tab]").forEach(b => b.classList.toggle("active", b === button));
-  $("orientation-tab").classList.toggle("hidden", button.dataset.mainTab !== "orientation");
-  $("layers-tab").classList.toggle("hidden", button.dataset.mainTab !== "layers");
-}));
+const mainTabs = [...document.querySelectorAll("[data-main-tab]")];
+mainTabs.forEach((button, index) => {
+  button.addEventListener("click", () => {
+    for (const tab of mainTabs) {
+      const active = tab === button;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(tab.dataset.mainTab + "-tab").classList.toggle("hidden", !active);
+    }
+  });
+  button.addEventListener("keydown", event => {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    const count = mainTabs.length;
+    const target = {ArrowRight:(index+1)%count, ArrowLeft:(index+count-1)%count, Home:0, End:count-1}[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    mainTabs[target].focus();
+    mainTabs[target].click();
+  });
+});
 document.querySelectorAll("[data-view-tab]").forEach(button => button.addEventListener("click", () => {
   document.querySelectorAll("[data-view-tab]").forEach(b => b.classList.toggle("active", b === button));
   for (const name of ["view","performance","appearance"]) $(name + "-tab").classList.toggle("hidden", name !== button.dataset.viewTab);
@@ -2314,8 +2336,7 @@ async function analyzePeriodicity() {
     const count = result.matches.length;
     period.message = count ? `${count} ${count === 1 ? "minimum" : "minima"} within tolerance · shortest first`
       : "No minima within tolerance. Increase max length or tolerance.";
-    $("gb-match").replaceChildren(...result.matches.map(({length, error}, i) =>
-      new Option(`L ${length.toFixed(6)} · E ${error.toPrecision(5)}`, String(i))));
+    $("gb-match").replaceChildren(...result.matches.map((row, i) => new Option(row.label, String(i))));
     $("gb-match").value = "0";
     selectPeriodMatch();
   } catch (error) {
@@ -2336,14 +2357,7 @@ function selectPeriodMatch() {
   $("gb-period-status").textContent = gbPeriod.message;
   if (!gbPeriod.plot.inRange(m.length)) gbPeriod.plot.focus(m.length);
   for (const panel of experiments) panel.update();
-  const fmt = x => x.toPrecision(6);
-  const signed = x => (x > 0 ? "+" : "") + fmt(x);
-  $("gb-period-detail").textContent = [
-    `L ${m.length.toFixed(8)} · E ${fmt(m.error)}`,
-    ...[1,2].map(g => `G${g}  k = (${m["k"+g].join(", ")})\n  ${m["step"+g]}\n  v = (${m["v"+g].map(fmt).join(", ")})\n  s ${fmt(m["s"+g])} · q ${signed(m["q"+g])} · d ${fmt(m["d"+g])}`),
-    `Δt ${signed(m.parallel)} · Δn ${signed(m.normal)}`,
-    `f = 2Δt / (s₁+s₂) = ${signed(100*m.misfit)}%`,
-  ].join("\n");
+  $("gb-period-detail").textContent = m.summary;
   scheduleDraw();
 }
 function repeatPoints() {
@@ -2388,6 +2402,10 @@ for (const [id, field, min, max] of [["gb-max-length","gbMaxLength",1,1000],["gb
     }
   });
 }
+$("experimental-overlays").addEventListener("change", () => {
+  scheduleDraw();
+  drawPeriodPlot();
+});
 $("gb-analyze").addEventListener("click", analyzePeriodicity);
 $("gb-match").addEventListener("change", () => { selectPeriodMatch(); drawPeriodPlot(); });
 $("gb-vectors").addEventListener("change", scheduleDraw);
@@ -2410,7 +2428,7 @@ function drawPeriodPlot() {
   $("gb-key-d2").style.borderColor = state.colors[1];
   plot.draw($("gb-curve"), state.colors, Number($("gb-match").value), devicePixelRatio || 1,
     {d1:$("gb-show-d1").checked, d2:$("gb-show-d2").checked, error:$("gb-show-e").checked,
-     markers:experiments.flatMap(panel => panel.returnMarkers?.() || [])});
+     markers:$("experimental-overlays").checked ? experiments.flatMap(panel => panel.returnMarkers?.() || []) : []});
   $("gb-focus").disabled = !plot.result.matches.length;
   $("gb-zoom-in").disabled = plot.span <= plot.minimumSpan;
   $("gb-zoom-out").disabled = $("gb-reset").disabled = plot.span === plot.maximum;
@@ -2453,7 +2471,7 @@ $("gb-curve").addEventListener("click", event => {
   $("gb-match").value = String(index);
   selectPeriodMatch(); drawPeriodPlot();
 });
-$("gb-periodicity").addEventListener("toggle", drawPeriodPlot);
+for (const id of ["experimental","gb-periodicity"]) $(id).addEventListener("toggle", drawPeriodPlot);
 $("gb-curve-csv").addEventListener("click", () => {
   if (gbPeriod?.plot)
     downloadBlob(new Blob([gbPeriod.plot.csv()], {type:"text/csv;charset=utf-8"}), "gb-curve.csv");
@@ -2598,7 +2616,7 @@ $("near-toggle").addEventListener("click", () => {
   }
   updateSummary(); renderRequest();
 });
-$("local-distance").addEventListener("change", renderRequest);
+$("local-distance").addEventListener("change", () => { updatePeriodicity(); renderRequest(); });
 $("undo-cell").addEventListener("click", () => {
   state.manual.pop(); state.manualFit = null; state.manualOriginal = null;
   if (!state.manual.some(v => v.source === "local")) state.manualLocalCutoff = null;
@@ -2792,7 +2810,7 @@ document.addEventListener("keydown", event => {
 window.addEventListener("resize", () => {
   if (metadata) renderRequest();
   drawPeriodPlot();
-  for (const panel of experiments) panel.plot();
+  for (const panel of experiments) panel.plot?.();
 });
 
 loadMetadata().catch(fail);

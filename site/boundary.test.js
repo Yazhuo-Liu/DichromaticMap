@@ -80,6 +80,7 @@ function periodicityFixture() {
   return h;
 }
 const match = {
+  label:"5 ∶ 5 · L 5 · E 0", summary:"5 p₁ / (5 p₂) = 1\nG1   5 × a₁ [1 0 0]\nG2   5 × a₂ [1 0 0]",
   length:5, error:0, d1:0, d2:0, k1:[5,0], k2:[5,0],
   s1:5, s2:5, q1:0, q2:0, v1:[5,0], v2:[5,0],
   step1:"5 × a₁ [1 0 0]", step2:"5 × a₂ [1 0 0]", parallel:0, normal:0, misfit:0,
@@ -97,7 +98,7 @@ test("GB periodicity overlays and Fit preserve both lattices, GB and selection",
   assert.equal(job.request.max_length,150);
   assert.equal(job.request.tolerance,.1);
   h.reply(job,period); await analysis;
-  assert.match(h.node("gb-period-detail").textContent,/5 × a₁/);
+  assert.equal(h.node("gb-period-detail").textContent,match.summary);
   h.node("gb-fit").handlers.click();
   assert.deepEqual(plain(a.state.center), [4.5,1], "fit uses B1 and translated endpoints");
   assert.deepEqual(plain(a.sessionState()), original);

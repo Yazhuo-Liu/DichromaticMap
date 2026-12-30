@@ -88,6 +88,20 @@ class PatternPlot:
         self._local_layers = np.empty(0, dtype=int)
         self._local_midpoints_view = np.empty((0, 2))
         self._local_distances = np.empty(0)
+        # Keep each tool's requested visibility independent of the display
+        # switch. This includes markers on E(L), which live in a second scene.
+        self._active_experimental_items = set()
+
+    def set_experimental_overlays_visible(self, visible):
+        for item in self._active_experimental_items:
+            item.setVisible(visible)
+
+    def set_experimental_item_active(self, item, active):
+        if active:
+            self._active_experimental_items.add(item)
+        else:
+            self._active_experimental_items.discard(item)
+        item.setVisible(active and self.owner.controls.experimental_overlay_check.isChecked())
 
     def _create_plot(self) -> None:
         self.view_box = PatternViewBox(self.owner)
@@ -137,6 +151,11 @@ class PatternPlot:
                 item.hide()
                 self.plot_item.addItem(item, ignoreBounds=True)
             self.recurrence_items.append((line, end))
+        self.symmetry_items = [pg.PlotCurveItem(), pg.PlotCurveItem()]
+        for item in self.symmetry_items:
+            item.setZValue(3.5)  # Keep the repeat vectors and manual vertices above this preview.
+            item.hide()
+            self.plot_item.addItem(item, ignoreBounds=True)
         self.translation_region_item = pg.PlotCurveItem(
             pen=pg.mkPen("#0d9488", width=2, style=QtCore.Qt.PenStyle.DashLine)
         )
@@ -149,6 +168,7 @@ class PatternPlot:
         self.translation_region_fill.hide()
         for item in (self.translation_region_item, self.translation_corner_item):
             item.setZValue(4)
+            item.hide()
             self.plot_item.addItem(item)
         self.near_cell_item = pg.PlotCurveItem(
             pen=pg.mkPen(NEAR_COLOR, width=2.4, style=QtCore.Qt.PenStyle.DashLine)
@@ -510,12 +530,14 @@ class PatternPlot:
 
     def _draw_translation_region(self):
         corners = self.owner._translation_corners
+        self.set_experimental_item_active(self.translation_corner_item, bool(corners))
         self._set_scatter(self.translation_corner_item, np.asarray(corners).reshape(-1, 2))
         if len(corners) == 1 and self.owner._translation_preview is not None:
             corners = [corners[0], self.owner._translation_preview]
+        self.set_experimental_item_active(self.translation_region_item, len(corners) == 2)
+        self.set_experimental_item_active(self.translation_region_fill, len(corners) == 2)
         if len(corners) != 2:
             self.translation_region_item.setData([], [])
-            self.translation_region_fill.hide()
             return
         low, high = np.minimum(*corners), np.maximum(*corners)
         outline = self._to_view(np.array([
@@ -525,7 +547,6 @@ class PatternPlot:
         self.translation_region_fill.setPolygon(QtGui.QPolygonF([
             QtCore.QPointF(float(x), float(y)) for x, y in outline[:-1]
         ]))
-        self.translation_region_fill.show()
 
     def _draw_manual_cell(self):
         self.owner._sync_manual_strain_controls()
@@ -804,13 +825,27 @@ class PatternPlot:
         else:
             item.setData(x=[], y=[])
 
+    def _draw_symmetry_cell(self, polygons):
+        for grain, item in enumerate(self.symmetry_items):
+            self.set_experimental_item_active(item, polygons is not None)
+            if polygons is None:
+                item.clear()
+                continue
+            color = self.owner.state.grain_colors[grain]
+            pen = pg.mkPen(color, width=2.2 if grain else 2.6)
+            if grain:
+                pen.setDashPattern([4, 4])
+            item.setPen(pen)
+            points = self._to_view(polygons[grain])
+            item.setData(*np.vstack((points, points[0])).T)
+
     def _draw_recurrence(self, points):
         if points is not None:
             start, *ends = self._to_view(points)
         colors = ("#087f73", *self.owner.state.grain_colors)
         for i, ((line, end), color) in enumerate(zip(self.recurrence_items, colors)):
-            line.setVisible(points is not None)
-            end.setVisible(points is not None)
+            self.set_experimental_item_active(line, points is not None)
+            self.set_experimental_item_active(end, points is not None)
             if points is None:
                 continue
             # Stagger the two grain strokes for exact projected returns.

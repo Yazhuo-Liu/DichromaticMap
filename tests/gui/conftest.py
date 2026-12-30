@@ -97,7 +97,7 @@ class GuiHarness:
 
     def select_layer(self, window, layer, grains=(0, 1)):
         controls = window.controls
-        controls.orientation_layers_tabs.setCurrentIndex(1)
+        controls.orientation_layers_tabs.setCurrentIndex(2)
         controls.no_layers_button.click()
         for grain in grains:
             controls.grain_layer_checks[grain][layer].click()

@@ -48,7 +48,7 @@ class ReturnPanel(QtWidgets.QWidget):
         self.run.setEnabled(reference is not None)
         self.reference.setText(
             "Analyze GB periodicity and select a minimum first." if reference is None else
-            f"GB repeat L = {reference['length']:.8g} a₀ · E = {reference['error']:.5g} a₀"
+            self.periods.reference_label()
         )
         self.result = None
         self.export.setEnabled(False)
@@ -201,7 +201,7 @@ class PrimaryOverlay(pg.GraphicsObject):
     def draw(self, groups, numbers):
         self.segments = [line for group in groups for line in group["segments"]]
         self.numbers = numbers
-        self.setVisible(bool(self.segments))
+        self.plot.set_experimental_item_active(self, bool(self.segments))
         self._refresh()
 
     def _refresh(self):

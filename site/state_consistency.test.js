@@ -23,6 +23,7 @@ function harness() {
     });
     return nodes.get(id);
   };
+  node("experimental-overlays").checked = true;
   const sandbox = {Worker: class {
       postMessage(message) {if (sandbox.failPost) throw new Error("Cannot post message"); messages.push(message);}
       terminate() {this.terminated=true;}

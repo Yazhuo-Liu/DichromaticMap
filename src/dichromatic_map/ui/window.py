@@ -407,6 +407,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         self.plot.refresh_appearance()
         self.plot.primary_overlay.update()
         self.controls.gb_periodicity._update_vectors()
+        self.controls.gb_periodicity.symmetry.update_overlay()
         if self.controls.gb_periodicity.curve is not None:
             self.controls.gb_periodicity.curve.set_colors()
         if self.state.manual_counts is not None:
@@ -736,6 +737,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         model_center = self.plot._from_view(center)
         self.state.display_rotation_deg = angle
         self.controls.gb_periodicity._update_vectors()
+        self.controls.gb_periodicity.symmetry.update_overlay()
         self.controls.registry.update_overlay()
         self.plot.primary_overlay.update()
         with (
@@ -810,13 +812,15 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
 
     def _invalidate_manual_local_source(self):
         # Picked vertices own their original atom endpoints. A new cutoff
-        # refreshes available markers, not the existing selection or its mode.
+        # refreshes available markers. A GB symmetry selection can be made
+        # with local matching off and does not depend on that overlay.
         if not self.local_active and any(
-            vertex.source != "CSL" for vertex in self.state.manual_vertices
+            vertex.source == "local" for vertex in self.state.manual_vertices
         ):
             self._clear_manual_cell()
 
     def _sync_manual_strain_controls(self):
+        self.controls.gb_periodicity.symmetry.update_transfer()
         active = self.state.manual_strain_fit is not None
         self.controls.manual_strain_details.setVisible(active)
         if not active:
