@@ -167,7 +167,9 @@ same-layer exact coincidences.
    and `F` to show all sides again. Layer visibility settings still apply.
    **GB planes** also accepts a signed plane in either grain, an inclination
    from analysis x, or two cubic families. Preview the ranked pairs and choose
-   a trace or bisector. Both viewers index each side without rotating the grains.
+   a trace or bisector. **Apply GB** keeps the misorientation fixed. For two
+   families, **Align pair + apply GB** sets the displayed target angle and
+   places the GB along the selected pair’s common trace without straining either grain.
    For a fixed line, open **Experimental → A · GB periodicity** and click
    **Analyze** to compare same-layer translations. The list starts each entry
    with the G1 ∶ G2 step counts. Select a return to see the two primitive

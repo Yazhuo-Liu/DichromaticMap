@@ -32,6 +32,79 @@ def test_all_four_pairs_asymmetric_22_deg_without_snapping():
         json.dumps([result, options], allow_nan=False)
 
 
+def test_selected_pair_alignment_reindexes_both_signed_planes_and_preserves_periods():
+    options = boundary_options(FCC, 22., IDENTITY, "families")
+    alpha, beta = np.degrees(np.arctan([np.sqrt(2), 3*np.sqrt(2)]))
+    for option, expected in zip(options[:2], [beta - alpha, 180 - beta - alpha]):
+        target = option["alignment"]
+        assert target["angle"] == pytest.approx(expected, abs=1e-12)
+        assert not target["reason"]
+        start = np.array([2.7, -1.1])
+        line = [start, start + target["vector"]]
+        result = index_boundary(FCC, target["angle"], IDENTITY, line)
+        best = [grain["candidates"][0] for grain in result["grains"]]
+        assert [item["plane"] for item in best] == option["planes"]
+        np.testing.assert_allclose([item["deviation"] for item in best], 0., atol=1e-12)
+        np.testing.assert_allclose([item["repeat"] for item in best], np.sqrt([6, 38])/2)
+        again = boundary_options(FCC, target["angle"], IDENTITY, "families")[0]
+        assert again["planes"] == option["planes"] and again["gap"] == 0
+        assert again["alignment"]["angle"] == target["angle"]
+
+    # Reflecting a negative target into [0, 90] would change the pair.
+    for option in options[2:]:
+        target = option["alignment"]
+        assert target["angle"] is None and target["vector"] is None
+        assert "0–90°" in target["reason"]
+
+
+def test_alignment_uses_the_allowed_line_branch_even_if_the_bisector_is_perpendicular():
+    pair = bicrystal(axis="123")
+    option, = boundary_options(pair, 0., IDENTITY, "families", family1="111", family2="210")
+    target = option["alignment"]
+    assert option["gap"] < 0
+    assert target["angle"] == pytest.approx(180 + option["gap"])
+    assert abs(np.dot(target["vector"], option["middle"])) < 1e-12
+    result = index_boundary(pair, target["angle"], IDENTITY, [[0., 0.], target["vector"]])
+    for grain, plane in zip(result["grains"], option["planes"]):
+        assert grain["candidates"][0]["plane"] == plane
+        assert abs(grain["candidates"][0]["deviation"]) < 1e-12
+
+    # At exactly 90° both branches exist, leading to different GB lines.
+    options = boundary_options(pair, 90., IDENTITY, "families", family1="210", family2="210")
+    assert [o["alignment"]["angle"] for o in options] == [0., 180.]
+    for option in options:
+        np.testing.assert_allclose(option["middle"], option["alignment"]["vector"], atol=1e-12)
+
+
+def test_heterophase_alignment_respects_axis_limits_and_preserves_both_frames():
+    pair = bicrystal(("FCC", "BCC"), ("110", "111"), .83)
+    options = boundary_options(pair, 24.7, IDENTITY, "families", family1="552", family2="651")
+    target = options[0]["alignment"]
+    assert target["angle"] == pytest.approx(24.741444612891055, abs=1e-12)
+    assert options[1]["alignment"]["angle"] is None  # maximum 30°
+    assert options[2]["alignment"]["angle"] < 24.7
+    for g, hkl in enumerate(([5, -5, 2], [6, -5, -1])):
+        normal = pair.geometries[g].frame[:, :2].T @ hkl
+        turned = rotation_matrix_2d((.5 - g) * target["angle"]) @ normal
+        assert abs(turned @ target["vector"]) < 1e-12
+
+    wide = bicrystal(("FCC", "BCC"), ("123", "124"))
+    options = boundary_options(wide, 337., IDENTITY, "families", family1="210", family2="210")
+    assert options[0]["alignment"]["angle"] == 360.
+
+
+def test_preview_with_shear_keeps_traces_but_cannot_apply_a_rigid_gap_correction():
+    gradients = IDENTITY.copy()
+    gradients[1, 0, 1] = .2
+    saved = gradients.copy()
+    options = boundary_options(FCC, 22., gradients, "families")
+    assert len(options) == 4
+    for option in options:
+        assert option["alignment"]["angle"] is None and option["alignment"]["vector"] is None
+        assert "unstrained" in option["alignment"]["reason"]
+    np.testing.assert_array_equal(gradients, saved)
+
+
 def test_perpendicular_traces_keep_both_bisectors_and_merge_antipodes():
     square = bicrystal(axis="001")
     choices = boundary_options(square, 0, IDENTITY, "families", family1="100", family2="200")

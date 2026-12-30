@@ -978,6 +978,40 @@ def check_boundary(page, output):
     page.wait_for_function("gbPreview?.options?.length === 4")
     assert page.locator("#gb-solution option").count() == 4
     assert page.evaluate("state.boundary.length === 0 && boundaryTraces().length === 3")
+    align = page.locator("#gb-align")
+    page.locator("#gb-solution").select_option("2")
+    assert align.is_disabled() and page.locator("#gb-apply").is_enabled()
+    assert "0–90°" in page.locator("#gb-align-info").text_content()
+    # The first change is smaller than one spin-box step. Then choose a
+    # different signed pair, which moves to the top after re-ranking.
+    for index, theta in [("0", 22.0017136744498), ("1", 48.5270656910595)]:
+        page.locator("#gb-solution").select_option(index)
+        selected = page.evaluate("currentBoundaryOption().planes")
+        assert f"{theta:.8f}°" in page.locator("#gb-align-info").text_content()
+        align.click()
+        page.wait_for_function("""theta => currentPattern() && Math.abs(state.angle - theta) < 1e-12 &&
+            !!gbIndex?.result && currentBoundaryOption()?.gap === 0""", arg=theta)
+        assert page.evaluate("currentBoundaryOption().planes") == selected
+        assert page.evaluate("state.boundary[0]") == [0, 0]
+        assert f"{theta:.8f}°" in page.locator("#plot-title").text_content()
+        for grain, plane in zip(page.evaluate("gbIndex.result.grains"), selected):
+            best = grain["candidates"][0]
+            assert best["plane"] == plane and abs(best["deviation"]) < 1e-12
+        if index == "0":
+            page.screenshot(path=str(output / "gb-aligned.png"))
+            viewport = page.viewport_size
+            try:
+                page.set_viewport_size({"width":320, "height":700})
+                assert page.locator("#gb-planes").evaluate("el => el.scrollWidth <= el.clientWidth")
+                page.locator("#gb-define").screenshot(path=str(output / "mobile-gb-aligned.png"))
+            finally:
+                page.set_viewport_size(viewport)
+    # Retain the original fixed-angle workflow and its small nonzero gap.
+    page.locator("#angle-number").fill("22")
+    page.locator("#angle-number").dispatch_event("change")
+    page.wait_for_function("state.angle === 22 && currentPattern() && !state.boundary.length")
+    page.locator("#gb-preview").click()
+    page.wait_for_function("gbPreview?.options?.length === 4")
     page.locator("#gb-solution").select_option("1")
     assert page.evaluate("Math.abs(currentBoundaryOption().gap) > 20")
     page.locator("#gb-solution").select_option("0")

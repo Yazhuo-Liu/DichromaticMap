@@ -756,6 +756,16 @@ reference crystal. Deviations are measured between lines in the analysis
 plane. For a primitive layer basis A in a/2 units, set (p, q) = hᵀA.
 The shortest trace step has coefficients (q, −p)/gcd(p, q), respecting centering.
 
+For undeformed grains each family pair also returns an `alignment` with the
+target angle and common unit vector. Let δ be the signed trace angle from G1
+to G2. Changing θ by Δθ turns G1 by +Δθ/2 and G2 by −Δθ/2, leaving a gap of
+δ − Δθ modulo 180°. Choose the closest allowed θ′ = θ + δ + 180° k for integer k.
+The common trace follows G1 rotated by (θ′ − θ)/2. An odd k gives the other
+bisector. Folding a solution by point-group symmetry can change the requested
+Miller indices, so the solver reports an unavailable target if no such k exists.
+For general F, rotations and deformation need not commute. The rigid action
+therefore requires the original unstrained lattices.
+
 `recurrence` in `recurrence.py` searches along the actual GB. For a reduced
 basis u, v, take R = max(‖u+v‖, ‖u−v‖)/2. Enumerate the strip −R ≤ s ≤ Lmax+R,
 |q| ≤ R. Subtracting L² from the squared distances leaves lines −2sL+s²+q².

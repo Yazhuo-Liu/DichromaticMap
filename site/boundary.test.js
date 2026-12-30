@@ -21,6 +21,12 @@ const options = [
 ];
 const plain = value => JSON.parse(JSON.stringify(value));
 
+async function previewPairs(h, choices) {
+  const preview = h.node("gb-preview").handlers.click();
+  h.reply(h.last("boundary_options"), choices);
+  await preview;
+}
+
 test("GB definition previews all options and applies only the chosen trace through B1", async () => {
   const h = setup(), a = h.app;
   a.state.boundary = [[2, 1], [2, 4]];
@@ -39,6 +45,98 @@ test("GB definition previews all options and applies only the chosen trace throu
   assert.deepEqual({...plain(a.sessionState()), boundary:original.boundary},original);
   assert.equal(h.last("index_boundary").request.max_index, 12);
   assert(a.currentPattern());
+});
+
+test("pair alignment uses the common trace and exact θ even in the manual preset snap range", async () => {
+  const h = setup(), a = h.app;
+  const angle = 20.04470934769067, preset = 20.049975724151484;
+  a.setMetadata({layers:1,max_angle:90,reference_labels:[],layer_spacing:1,axial_period:1,
+    presets:[{angle:preset,name:"Σ33a",label:"Σ33a"}]});
+  a.state.angle = 20;
+  a.setPattern(fixture(20));
+  a.state.boundary = [[2,1],[3,1]];
+  a.state.displayRotation = 23;
+  a.state.atoms = [{position:[2,1],grain:0}];
+  h.node("gb-first").value = "9 9 17";
+  h.node("gb-second").value = "13 13 12";
+  h.node("gb-follow").value = "1";
+  const selected = {...options[0], planes:["(9 −9 17)","(13 −13 12)"], alignment:{angle,vector:[0,1]}};
+  const other = {...options[1], alignment:{angle:null,vector:null,reason:"Outside the allowed range."}};
+  await previewPairs(h,[other,selected]);
+  assert(h.node("gb-align").disabled);
+  assert.match(h.node("gb-align-info").textContent,/Outside/);
+  h.node("gb-solution").value = "1";
+  h.node("gb-solution").handlers.change();
+  assert(!h.node("gb-align").disabled);
+  assert.match(h.node("gb-align-info").textContent,/20\.04470935°/);
+  assert.match(h.node("gb-align-info").textContent,/Clears measurements/);
+  h.node("gb-apply").handlers.click();
+  assert.equal(a.state.angle,20);
+  assert.deepEqual(plain(a.state.boundary),[[2,1],[2+.41,1+.91]]);
+  const refresh = h.node("gb-align").handlers.click();
+  assert.equal(a.state.angle,angle);
+  assert.equal(h.last("index_boundary").request.angle,angle);
+  assert.equal(h.last("boundary_options").request.angle,angle);
+  assert.deepEqual(plain(a.state.boundary),[[2,1],[2,2]]);
+  assert.equal(a.state.displayRotation,23);
+  assert.equal(a.state.atoms.length,0);
+  assert.equal(h.node("preset").value,"");
+  assert.match(h.node("plot-title").textContent,/20\.04470935°/);
+  assert(h.node("gb-align").disabled);
+  h.reply(h.last("boundary_options"), [selected,other]); await refresh;
+  assert.equal(h.node("gb-solution").value,"0", "restore by signed planes after sorting");
+  assert.match(h.node("gb-message").textContent,/aligned/);
+  assert.match(h.node("gb-align-info").textContent,/already coincide/);
+  h.flush(45);
+  assert.equal(h.last("render").request.angle,angle);
+  a.changeAngle(angle);
+  assert.equal(a.state.angle,preset, "manual entry still snaps to Σ33a");
+  assert.equal(h.node("preset").value,String(preset));
+  assert.match(h.node("plot-title").textContent,/20\.05°/);
+});
+
+test("alignment cannot discard translations, manual moves or an active fit", async () => {
+  const h = setup(), a = h.app;
+  const target = {...options[0], alignment:{angle:22.00171367,vector:[0,1]}};
+  await previewPairs(h,[target]);
+  for (const change of [
+    {translations:[[0,0],[.1,0]]},
+    {grainDisplacements:[[{bounds:[0,1,0,1],delta:[0,.2]}],[]]},
+    {manualFit:{},nearCell:{}},
+  ]) {
+    Object.assign(a.state,change);
+    a.updateSummary();
+    assert(h.node("gb-align").disabled);
+    assert.match(h.node("gb-align-info").textContent,/Restore/);
+    h.node("gb-align").handlers.click();
+    assert.equal(a.state.angle,22);
+    assert.equal(a.state.boundary.length,0);
+    for (const [key,value] of Object.entries(change)) assert.equal(a.state[key],value);
+    a.resetSelections();
+  }
+  a.state.translations = [[0,0],[.1,0]];
+  await previewPairs(h,[{...target,alignment:{angle:22,vector:[1,0]}}]);
+  h.node("gb-align").handlers.click();
+  assert.deepEqual(plain(a.state.boundary),[[0,0],[1,0]]);
+  assert.deepEqual(plain(a.state.translations),[[0,0],[.1,0]]);
+});
+
+test("stale pair previews and reranking responses cannot change the new geometry", async () => {
+  const h = setup(), a = h.app;
+  const target = {...options[0],alignment:{angle:22.00171367,vector:[0,1]}};
+  await previewPairs(h,[target]);
+  h.node("gb-first").value = "110";
+  h.node("gb-align").handlers.click();
+  assert.equal(a.state.angle,22);
+  h.node("gb-first").value = "111";
+  const refresh = h.node("gb-align").handlers.click();
+  assert.deepEqual(plain(a.state.boundary),[[0,0],[0,1]]);
+  const old = h.last("boundary_options");
+  a.changeAngle(30);
+  h.reply(old,[target]); await refresh;
+  assert.equal(a.state.angle,30);
+  assert.equal(a.state.boundary.length,0);
+  assert(h.node("gb-align").disabled);
 });
 
 test("a stale GB calculation cannot replace a later definition or a different Miller bound", async () => {

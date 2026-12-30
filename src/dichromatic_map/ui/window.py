@@ -2397,9 +2397,14 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             self.state.visible_coincidence_counts[layer] = count_in_view(item)
         self._update_status()
 
+    def _display_preset(self, angle):
+        # The wider snapping tolerance belongs to manual angle entry. A
+        # computed orientation can be very close to a different CSL angle.
+        return matching_angle_preset(angle, tolerance_deg=1.e-10, lattice=self.state.crystal)
+
     def _update_title(self) -> None:
         self.plot._update_common_cell()
-        preset = matching_angle_preset(self.state.angle_deg, lattice=self.state.crystal)
+        preset = self._display_preset(self.state.angle_deg)
         suffix = f" · {preset.name}" if preset is not None else ""
         if self.state.manual_strain_fit is not None:
             fit = self.state.manual_strain_fit
@@ -2417,11 +2422,13 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         if self.state.display_rotation_deg:
             suffix += f" · display rotation {self.state.display_rotation_deg:.1f}°"
         angle_label = "reference θ" if self.state.manual_strain_fit is not None else "θ"
+        angle = self.state.angle_deg
+        precision = 8 if preset is None and abs(angle - round(angle, 2)) > 1.e-10 else 2
         kind = ("tilt dichromatic pattern" if self.state.crystal.homophase
                 else "interface dichromatic pattern")
         self.plot._set_title(
             f"<span style='font-size:15px;color:#17212b'>"
-            f"{html.escape(self.state.crystal.label)} {kind} · {angle_label} = {self.state.angle_deg:.2f}°"
+            f"{html.escape(self.state.crystal.label)} {kind} · {angle_label} = {angle:.{precision}f}°"
             f"{suffix}</span>"
         )
         prefix = "Reference" if self.state.manual_strain_fit is not None else "Exact"
@@ -2483,15 +2490,18 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
         preset_index = self.controls.preset_combo.itemData(combo_index)
         if preset_index is None:
             return
+        self._apply_exact_angle(self.state.presets[int(preset_index)].angle_deg)
+
+    def _apply_exact_angle(self, angle: float) -> None:
+        """Apply a preset or calculated pair angle without input rounding or snapping."""
         self._cancel_parallel_work()
-        preset = self.state.presets[int(preset_index)]
         if self.state.near_enabled or self.state.near_cell is not None:
             self._clear_near_cell()
         self.coincidence_timer.stop()
-        self.state.pending_angle = preset.angle_deg
+        self.state.pending_angle = angle
         self.state.angle_update_active = True
         self._clear_lattice_selections()
-        self._sync_angle_controls(preset.angle_deg)
+        self._sync_angle_controls(angle)
         self._finish_angle_update()
 
     def _sync_angle_controls(self, angle: float | None = None) -> None:
@@ -2525,7 +2535,7 @@ class DichromaticPatternWindow(QtWidgets.QMainWindow):
             widget.setToolTip(explanation)
         self.controls.angle_slider.setValue(round(angle * 100.0))
         self.controls.angle_spin.setValue(angle)
-        preset = matching_angle_preset(angle, lattice=self.state.crystal)
+        preset = self._display_preset(angle)
         combo_index = 0
         if preset is not None:
             combo_index = self.state.presets.index(preset) + 1

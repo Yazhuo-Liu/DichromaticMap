@@ -173,6 +173,18 @@ assert loaded["state"]["parameters"]["axis"] == "110"
 assert loaded["settings"]["local_distance"] == 0.1
 assert loaded["state"]["gb_max_index"] == 17
 assert loaded["state"]["gb_max_length"] == 23.5 and loaded["state"]["gb_tolerance"] == 0
+# A calculated alignment within the manual input snap tolerance of Σ33a
+# must retain the actual angle through rendering and a file round trip.
+aligned = call("boundary_options", **gb, mode="families", family1="9 9 17",
+               family2="13 13 12")[0]["alignment"]
+assert abs(aligned["angle"] - 20.04470934769067) < 1e-12
+aligned_state = dict(browser_state, angle=aligned["angle"], boundary=[[0., 0.], aligned["vector"]])
+saved = call("save_session", state=aligned_state, settings=settings, view_range=[-6, 6, -4.5, 4.5])
+reloaded = call("load_session", bytes=saved)["state"]
+assert reloaded["parameters"]["angle_deg"] == aligned["angle"]
+image = call("render", lattice="FCC", axis="110", angle=aligned["angle"],
+             width=12, height=9, center=[0, 0])
+assert image["angle"] == aligned["angle"] and image["exact_cell"] is None
 manual_state = dict(browser_state)
 manual_state["manual"] = [
     {"position": point, "layer": 0, "source": "CSL",

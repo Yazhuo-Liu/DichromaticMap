@@ -37,6 +37,19 @@ def run_core_contracts(bridge=None):
     assert [item["plane"] for item in nearest] == ["(1 −1 1)", "(3 −3 1)"]
     assert np.allclose([item["repeat"] for item in nearest], np.sqrt([6, 38])/2, rtol=0, atol=1e-12)
 
+    # Aligning traces removes the angular gap while leaving the two
+    # unequal Bravais steps unchanged, even for the second-ranked solution.
+    a, b = np.degrees(np.arctan([np.sqrt(2), 3*np.sqrt(2)]))
+    for option, angle in zip(options[:2], (b - a, 180 - a - b)):
+        alignment = option["alignment"]
+        assert abs(alignment["angle"] - angle) < 1e-12
+        exact = index_boundary(pair, alignment["angle"], gradients, [[0., 0.], alignment["vector"]])
+        for grain, plane, length in zip(exact["grains"], option["planes"], np.sqrt([6, 38])/2):
+            best = grain["candidates"][0]
+            assert best["plane"] == plane and abs(best["deviation"]) < 1e-12
+            assert abs(best["repeat"] - length) < 1e-12
+    assert all(o["alignment"]["angle"] is None for o in options[2:])
+
     scan = recurrence(pair, 22, gradients, line)
     assert len(scan["matches"]) == 14
     row = scan["matches"][0]

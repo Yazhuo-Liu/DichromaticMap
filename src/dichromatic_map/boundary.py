@@ -1,17 +1,17 @@
 """Tilt-boundary orientations in the unrotated analysis plane.
 
-The GB contains the common viewing axis. All construction modes define a
-line only. They never impose a misorientation, deformation or translation.
+The GB contains the common viewing axis. Previewing a line or computing a
+pair's alignment angle never changes the input lattices.
 """
 
 from functools import lru_cache
 from itertools import product
-from math import atan2, degrees, gcd
+from math import atan2, ceil, degrees, floor, gcd
 from numbers import Real
 
 import numpy as np
 
-from .crystal import parse_axis, rotation_matrix_2d
+from .crystal import misorientation_range, parse_axis, rotation_matrix_2d
 from .guides import _indices, _unoriented, family_planes, trace_transforms
 
 
@@ -62,14 +62,40 @@ def _trace(geometry, transform, hkl, scale):
                 repeat=float(np.hypot(*(transform @ half)) * scale / 2))
 
 
+def _pair_alignment(angle, gap, first, maximum):
+    """Nearest allowed rigid rotation for these specific, unoriented traces.
+
+    G1 and G2 turn by +dθ/2 and −dθ/2. The new gap is gap − dθ
+    modulo 180°. Folding by crystal symmetry could change the signed pair.
+    """
+    if maximum is None:
+        # F R(θ) is generally not R(θ) F, and resetting F changes the crystal.
+        return dict(angle=None, vector=None, reason="Restore unstrained lattices before aligning.")
+    target = angle + gap
+    # Only tolerate roundoff at the endpoints. Prefer k=0 for a 90° tie
+    # so that the two bisector choices retain their respective signs.
+    tol = 1e-12
+    low = ceil((-target - tol) / 180.)
+    high = floor((maximum - target + tol) / 180.)
+    if low > high:
+        return dict(angle=None, vector=None,
+                    reason=f"This pair cannot align within 0–{maximum:g}°. Select another pair.")
+    k = min(max(0, low), high)
+    target = float(min(maximum, max(0., target + 180. * k)))
+    # An alternative 180° branch rotates the common trace by 90°.
+    common = rotation_matrix_2d((target - angle) / 2) @ first
+    return dict(angle=target, vector=_representative(common), reason="")
+
+
 def boundary_options(crystal, angle_deg, deformations, mode, *, grain=0,
                      plane="0 0 1", inclination=0., family1="111", family2="331"):
     """Return GB construction choices, preserving all distinct family members.
 
     A pair's signed gap is the rotation from its G1 trace to its G2 trace
     modulo 180 degrees. The midpoint minimizes the maximum angular residual.
-    Perpendicular traces have two equally good bisectors. Labels never feed
-    back into calculations.
+    Perpendicular traces have two equally good bisectors. Each pair also
+    reports the target angle and common line for optional rigid alignment,
+    or why that action is unavailable. Labels never feed back into calculations.
     """
     transforms = trace_transforms(crystal, angle_deg, deformations)
     if mode == "inclination":
@@ -101,10 +127,14 @@ def boundary_options(crystal, angle_deg, deformations, mode, *, grain=0,
         if not normals:
             raise ValueError(f"No member of the G{g+1} family contains its view axis")
         groups.append([member(g, hkl) for hkl in normals])
+    maximum = (misorientation_range(lattice=crystal).maximum_deg
+               if np.all(np.asarray(deformations) == np.eye(2)) else None)
     result = []
     for first, second in product(*groups):
         v1, v2 = first["vector"], second["vector"]
         gap = _wrap(_angle(v2) - _angle(v1))
+        if abs(gap) < 1e-12:
+            gap = 0.
         gaps = (-90., 90.) if abs(abs(gap) - 90.) < 1e-12 else (gap,)
         for delta in gaps:
             mid = rotation_matrix_2d(delta / 2) @ v1
@@ -112,6 +142,7 @@ def boundary_options(crystal, angle_deg, deformations, mode, *, grain=0,
                 label=f"{first['plane']} / {second['plane']}  {delta:+.7g}°",
                 planes=[first["plane"], second["plane"]], vectors=[v1, v2],
                 middle=_representative(mid), gap=delta,
+                alignment=_pair_alignment(angle_deg, delta, v1, maximum),
             ))
     return sorted(result, key=lambda option: abs(option["gap"]))
 

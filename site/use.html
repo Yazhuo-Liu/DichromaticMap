@@ -125,13 +125,17 @@
                   </div>
                   <p class="hint">Signed gap from G1 to G2. The bisector splits the angular mismatch.</p>
                 </div>
-                <p class="hint">Apply at B1 or the origin. B2 marks the chosen direction and need not be an atom.</p>
+                <p class="hint">Apply GB keeps θ fixed. The line passes through B1 or the origin. B2 marks its direction.</p>
                 <div class="button-row"><button type="button" id="gb-preview">Preview</button><button type="button" id="gb-apply" disabled>Apply GB</button></div>
                 <p class="hint" id="gb-message" role="status"></p>
                 <label class="stacked hidden" id="gb-choices">Solutions<select id="gb-solution"></select></label>
                 <label class="stacked hidden" id="gb-follows">GB follows<select id="gb-follow">
                   <option value="middle">Bisector</option><option value="0">G1 plane</option><option value="1">G2 plane</option>
                 </select></label>
+                <div id="gb-alignment" class="hidden">
+                  <p class="hint" id="gb-align-info" role="status"></p>
+                  <div class="button-row"><button type="button" id="gb-align" aria-describedby="gb-align-info" disabled>Align pair + apply GB</button></div>
+                </div>
               </div>
               <label class="stacked">Max |h|, |k|, |l|<input id="gb-max-index" type="number" min="1" max="48" step="1" value="12"></label>
               <div id="gb-traces" class="hidden">

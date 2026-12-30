@@ -1,4 +1,4 @@
-"""Define and index a tilt boundary without rotating either grain."""
+"""Define a tilt boundary, optionally aligning two selected plane traces."""
 
 import numpy as np
 
@@ -48,6 +48,7 @@ class BoundaryPanel(QtWidgets.QWidget):
         self.inputs = QtWidgets.QWidget()
         form = QtWidgets.QFormLayout(self.inputs)
         form.setContentsMargins(0, 0, 0, 0)
+        form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.grain = QtWidgets.QComboBox()
         self.grain.addItems(["G1", "G2"])
         self.grain.currentIndexChanged.connect(self._clear_preview)
@@ -80,16 +81,30 @@ class BoundaryPanel(QtWidgets.QWidget):
         self.preview_button.clicked.connect(self.preview)
         self.apply_button = QtWidgets.QPushButton("Apply GB")
         self.apply_button.clicked.connect(self._apply)
-        actions.addWidget(self.preview_button)
-        actions.addWidget(self.apply_button)
+        for button in (self.preview_button, self.apply_button):
+            button.setStyleSheet("QPushButton { font-size: 9pt; padding: 2px 3px; }")
+            actions.addWidget(button)
         form.addRow(actions)
         self.solutions = _selector()
+        self.solutions.setStyleSheet("QComboBox { font-size: 8pt; padding: 1px 4px; }")
         self.solutions.setAccessibleName("GB solutions")
         self.solutions.currentIndexChanged.connect(self._preview_choice)
         self.follows.currentIndexChanged.connect(self._preview_choice)
         form.addRow(self.solutions)
         self.message = _note()
         form.addRow(self.message)
+        self.alignment_note = _note()
+        self.align_button = QtWidgets.QPushButton("Align pair + apply GB")
+        # Wide fallback fonts need a compact label in the 300 px dock.
+        if self.align_button.sizeHint().width() > 220:
+            self.align_button.setStyleSheet("QPushButton { font-size: 10px; padding: 2px; }")
+        self.align_button.setToolTip(
+            "Set the misorientation so these two plane traces coincide, then apply their common GB. "
+            "An angle change clears previous atom and cell selections."
+        )
+        self.align_button.clicked.connect(self._align_pair)
+        form.addRow(self.alignment_note)
+        form.addRow(self.align_button)
         layout.addWidget(self.inputs)
 
         self.hmax = QtWidgets.QSpinBox()
@@ -118,7 +133,7 @@ class BoundaryPanel(QtWidgets.QWidget):
             self.inputs.layout().labelForField(field).setVisible(mode == key)
         note = "Apply at B1 or the origin. B2 marks the chosen direction and may lie between atoms."
         if mode == "families":
-            note += " Signed gap from G1 to G2. Bisector splits the mismatch equally."
+            note += " Signed gap from G1 to G2, sorted by |gap|. Bisector splits the mismatch equally."
         self.hint.setText(note)
         self._clear_preview()
 
@@ -159,6 +174,7 @@ class BoundaryPanel(QtWidgets.QWidget):
 
     def _preview_choice(self):
         self.preview_active = self.solutions.currentIndex() >= 0
+        self.solutions.setToolTip(self.solutions.currentText())
         self._update_overlay()
 
     def _show_traces(self):
@@ -178,13 +194,64 @@ class BoundaryPanel(QtWidgets.QWidget):
         vector = self._chosen_vector(self.options[index])
         state = self.owner.state
         start = state.selected_points[0].copy() if state.selected_points else np.zeros(2)
+        self._apply_line(start, vector)
+        self.owner._update_status("GB reference updated. Both lattices are unchanged.")
+
+    def _sync_alignment(self):
+        families = self.mode.currentData() == "families"
+        self.align_button.setVisible(families)
+        self.alignment_note.setVisible(families)
+        index = self.solutions.currentIndex()
+        if not families or index < 0:
+            self.align_button.setEnabled(False)
+            self.alignment_note.setText("Preview the families and select a pair to align.")
+            return
+        target = self.options[index]["alignment"]
+        angle = target["angle"]
+        state = self.owner.state
+        if angle is None:
+            self.align_button.setEnabled(False)
+            self.alignment_note.setText(target["reason"])
+            return
+        text = f"Target θ = {angle:.8f}°"
+        reason = ""
+        if abs(angle - state.angle_deg) > 1.e-12:
+            if self.owner._has_displacements() or np.any(state.translations):
+                reason = "Reset translations or restore the original structure before changing θ."
+            elif (state.manual_strain_fit is not None or state.near_cell is not None
+                  or self.owner._custom_position_base()):
+                reason = "Restore the original unstrained structure before changing θ."
+        self.align_button.setEnabled(not reason)
+        self.alignment_note.setText(f"{text}\n{reason}" if reason else text)
+
+    def _align_pair(self):
+        if self.owner.angle_preview_timer.isActive():
+            self.owner._finish_angle_update()
+        self.sync()
+        if not self.align_button.isEnabled():
+            return
+        option = self.options[self.solutions.currentIndex()]
+        target = option["alignment"]
+        state = self.owner.state
+        # The normal angle-change workflow clears selections and reranks
+        # solutions. Preserve the spatial origin and signed pair beforehand.
+        start = state.selected_points[0].copy() if state.selected_points else np.zeros(2)
+        if abs(state.angle_deg - target["angle"]) > 1.e-12:
+            self.owner._apply_exact_angle(target["angle"])
+            self.preview()
+            index = next((i for i, item in enumerate(self.options) if item["planes"] == option["planes"]), -1)
+            self.solutions.setCurrentIndex(index)
+        self._apply_line(start, target["vector"])
+        self.owner._update_status(f"Selected traces aligned at θ = {state.angle_deg:.8f}°. GB updated.")
+
+    def _apply_line(self, start, vector):
+        state = self.owner.state
         state.selected_points = [start, start + np.asarray(vector)]
         # Keep the ranked list so other pairs can be compared at the same B1.
         self._show_traces()
         self.owner._set_mode("idle")
         self.owner.plot._draw_boundary(reference=True)
         self.owner._update_visible_points()
-        self.owner._update_status("GB reference updated. Both lattices are unchanged.")
 
     def _set_max_index(self, value):
         self.owner.state.gb_max_index = value
@@ -200,6 +267,9 @@ class BoundaryPanel(QtWidgets.QWidget):
             self.hmax.setValue(state.gb_max_index)
         key = (geometry, tuple(np.ravel(state.selected_points)), state.gb_max_index)
         if key == self._index_key:
+            # Manual shifts affect whether changing θ is safe, even though
+            # they do not alter either plane's trace direction.
+            self._sync_alignment()
             return
         self._index_key = key
         self.result = None
@@ -225,12 +295,15 @@ class BoundaryPanel(QtWidgets.QWidget):
         self._update_overlay()
 
     def _update_overlay(self):
+        self._sync_alignment()
         traces = []
         index = self.solutions.currentIndex()
         if index >= 0 and self.preview_active:
             option = self.options[index]
             if self.mode.currentData() == "families":
-                self.message.setText(f"Solution {index + 1} of {len(self.options)} · sorted by |gap|")
+                self.message.setText(
+                    f"Solution {index + 1} of {len(self.options)} · gap {option['gap']:+.8f}°"
+                )
                 self.message.show()
             for i, plane in enumerate(option["planes"]):
                 grain = self.grain.currentIndex() if self.mode.currentData() == "plane" else i

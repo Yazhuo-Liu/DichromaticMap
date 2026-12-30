@@ -455,6 +455,18 @@ fall between atoms. FCC [110] at 22° gives four pairs for `{111}` and `{331}`.
 The closest, (1 −1 1) and (3 −3 1), differ by +0.001713674°. Their bisector
 has φ = 65.73646715°. The grain misorientation remains 22°.
 
+To align the selected traces, check **Target θ** and click **Align pair + apply GB**.
+For the pair above, θ becomes **22.00171367°**. Each grain rotates rigidly by
+about 0.00085684° in opposite directions. The shared GB passes through B1 or
+the origin. Both viewers use the unrounded angle without snapping to a nearby
+CSL preset. The same-layer steps still measure √6/2 and √38/2, so coincident
+traces alone do not establish a common repeat.
+
+If the signed pair has no solution in the allowed range, choose another pair
+or use **Apply GB** at the current angle. Restore any translations or strain
+before changing θ. An angle change clears previous atom picks, manual cell
+selections and analysis results, retains B1 and reindexes the GB.
+
 ### Read the two plane assignments
 
 For each grain the viewer pulls the actual GB normal back to the reference

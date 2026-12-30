@@ -1000,7 +1000,9 @@ function updateSummary() {
   $("control-units").textContent = homophase || metadata.scale === 1
     ? "Coordinates in a₀ · 1 = one lattice constant"
     : `Coordinates in a₀ of G1 · a₀(G2)/a₀(G1) = ${metadata.scale.toPrecision(6)}`;
-  $("plot-title").textContent = `${name} dichromatic pattern · θ = ${state.angle.toFixed(2)}°${preset}`;
+  const rounded = state.angle.toFixed(2);
+  const titleAngle = Math.abs(Number(rounded) - state.angle) <= 1e-10 || exactPreset() ? rounded : state.angle.toFixed(8);
+  $("plot-title").textContent = `${name} dichromatic pattern · θ = ${titleAngle}°${preset}`;
   $("angle-hint").textContent = `Exact θ = ${state.angle.toFixed(8)}° · allowed 0–${metadata.max_angle}°`;
   $("layer-info").textContent = homophase
     ? `${metadata.layers} axial layers per grain · spacing = ${metadata.layer_spacing.toPrecision(5)} a₀ · axial repeat = ${metadata.axial_period.toPrecision(5)} a₀. CSL and near pairs require visibility in both grains.`
@@ -1040,7 +1042,7 @@ function updateSummary() {
     ? `Selected ${state.manual.length}/4 vertices in ${homophase ? `layer ${state.manual[0].layer + 1}` : `G1 layer ${state.manual[0].layer + 1} / G2 layer ${vertexLayer2(state.manual[0]) + 1}`}.\n${$("manual-info").dataset.count || "Continue around the perimeter in the same layer."}`
     : "No manual cell. Pick one layer; each grain is counted inside its own four actual atom vertices.";
   $("field-label").textContent = `${state.scale.toFixed(1)}×`;
-  $("angle-number").value = state.angle.toFixed(2);
+  $("angle-number").value = rounded;
   $("angle-slider").value = String(state.angle);
   $("rotation-number").value = String(state.displayRotation);
   $("rotation-slider").value = String(state.displayRotation);
@@ -1060,11 +1062,15 @@ function manualLayers() {
   if (!vertex) return undefined;
   return metadata?.homophase === false ? [vertex.layer, vertexLayer2(vertex)] : vertex.layer;
 }
+function exactPreset() {
+  // Match the engine's exact-preset label, independent of manual input snapping.
+  return metadata.presets.find(p => Math.abs(p.angle - state.angle) <= 1e-10);
+}
 function rebuildPreset() {
   $("preset-label").textContent = metadata.homophase === false ? "Orientation relationship" : "CSL preset";
   $("preset").replaceChildren(new Option("Custom angle", ""));
   for (const preset of metadata.presets) $("preset").add(new Option(preset.label, String(preset.angle)));
-  const found = metadata.presets.find(p => Math.abs(p.angle - state.angle) < 1e-8);
+  const found = exactPreset();
   $("preset").value = found ? String(found.angle) : "";
 }
 function rebuildLayers() {
@@ -1183,13 +1189,16 @@ async function changeGeometry() {
   } catch (error) { if (generation === geometryGeneration) fail(error); }
 }
 function changeAngle(value) {
-  let angle = Number(value);
+  const angle = Number(value);
   if (!Number.isFinite(angle) || angle < 0 || angle > metadata.max_angle) return fail(new Error(`Angle must be 0–${metadata.max_angle}°`));
   const preset = metadata.presets.find(p => Math.abs(p.angle - angle) <= (metadata.angle_snap_tolerance ?? .006));
-  if (preset) angle = preset.angle;
+  setPhysicalAngle(preset?.angle ?? angle);
+}
+function setPhysicalAngle(angle, boundary = []) {
   prepareAnglePreview();
   geometryGeneration++;
   state.angle = angle; resetSelections();
+  state.boundary = boundary;
   if (anglePreview) anglePreview.signature = JSON.stringify(currentRenderParameters());
   rebuildPreset(); updateSummary(); scheduleDraw();
   if (angleSliderDragging) { setStatus("Rotating grains…"); return; }
@@ -2164,6 +2173,9 @@ function clearBoundaryPreview() {
   gbPreview = null;
   $("gb-choices").classList.add("hidden");
   $("gb-follows").classList.add("hidden");
+  $("gb-alignment").classList.add("hidden");
+  $("gb-align").disabled = true;
+  $("gb-align-info").textContent = "";
   $("gb-apply").disabled = true;
   $("gb-message").textContent = "";
 }
@@ -2187,7 +2199,7 @@ function boundaryDirection(option) {
 function boundaryError(error) {
   return error.message.trim().split("\n").at(-1).replace(/^ValueError: /, "");
 }
-async function previewBoundary() {
+async function previewBoundary(alignedPlanes = null) {
   clearBoundaryPreview();
   scheduleDraw();
   const input = boundaryOptionsInput();
@@ -2203,32 +2215,80 @@ async function previewBoundary() {
     if (!options.length) {
       $("gb-message").textContent = "No compatible trace. Check each family's view axis."; return;
     }
+    // Aligning changes the signed gaps, so the pair can move in the sorted list.
+    const selected = alignedPlanes ? options.findIndex(o =>
+      o.planes[0] === alignedPlanes[0] && o.planes[1] === alignedPlanes[1]) : 0;
+    if (selected < 0) {
+      $("gb-message").textContent = "GB applied. Preview again to choose another pair."; return;
+    }
+    preview.applied = !!alignedPlanes;
     preview.options = options;
     $("gb-solution").replaceChildren(...options.map((o, i) => new Option(o.label, String(i))));
-    $("gb-solution").value = "0";
+    $("gb-solution").value = String(selected);
     $("gb-choices").classList.remove("hidden");
     $("gb-follows").classList.toggle("hidden", input.mode !== "families");
     $("gb-apply").disabled = false;
-    $("gb-message").textContent = `${options.length} solution${options.length === 1 ? "" : "s"} · preview only`;
+    $("gb-message").textContent = preview.applied ? "Pair aligned and GB applied." :
+      `${options.length} solution${options.length === 1 ? "" : "s"} · preview only`;
+    updateBoundaryAlignment();
     draw();
   } catch (error) {
-    if (gbPreview === preview) $("gb-message").textContent = boundaryError(error);
+    if (gbPreview === preview && preview.key === JSON.stringify(boundaryOptionsInput()))
+      $("gb-message").textContent = (alignedPlanes ? "GB applied. " : "") + boundaryError(error);
   }
 }
-function applyBoundary() {
-  const option = currentBoundaryOption();
-  if (!option) return;
-  const [x, y] = state.boundary[0] || [0, 0], [dx, dy] = boundaryDirection(option);
-  state.boundary = [[x, y], [x+dx, y+dy]];
+function lineThroughB1([dx, dy]) {
+  const [x, y] = state.boundary[0] || [0, 0];
+  return [[x, y], [x+dx, y+dy]];
+}
+function applyBoundary(vector) {
+  state.boundary = lineThroughB1(vector);
   gbPreview.applied = true;
   $("gb-message").textContent = "GB applied. Choose another solution to preview it.";
   setMode("idle");
   if (state.manual.length === 4 && $("count-visible").checked) countManual();
   setStatus("Boundary applied · B2 marks the direction");
 }
+function alignmentBlocker(target) {
+  if (!Number.isFinite(target?.angle) || !target.vector)
+    return target?.reason || "Alignment unavailable for this pair.";
+  if (target.angle === state.angle) return "";
+  if (hasGrainDisplacements() || state.translations.some(d => d.some(x => x !== 0)))
+    return "Restore translations before changing θ.";
+  if (state.manualFit || state.nearCell || uniformStrainBlocked())
+    return "Restore unstrained lattices before changing θ.";
+  return "";
+}
+function updateBoundaryAlignment() {
+  const option = gbPreview?.mode === "families" ? currentBoundaryOption() : null;
+  const target = option?.alignment;
+  const reason = alignmentBlocker(target);
+  $("gb-alignment").classList.toggle("hidden", !option);
+  $("gb-align").disabled = !!reason;
+  const info = $("gb-align-info");
+  let note = Number.isFinite(target?.angle) ? `Target θ = ${target.angle.toFixed(8)}°. ` : "";
+  if (reason) note += reason;
+  else if (target.angle === state.angle) note += "The two traces already coincide.";
+  else {
+    note += "Changes the misorientation to align the two traces.";
+    if (state.atoms.length || state.manual.length) note += " Clears measurements and manual cell selections.";
+  }
+  if (info.textContent !== note) info.textContent = note;
+  return reason ? null : option;
+}
+function alignBoundaryPair() {
+  const option = updateBoundaryAlignment();
+  if (!option) return;
+  const {angle, vector} = option.alignment;
+  if (angle === state.angle) return applyBoundary(vector);
+  // A crystallographic target must bypass manual angle snapping and rounding.
+  setPhysicalAngle(angle, lineThroughB1(vector));
+  return previewBoundary(option.planes);
+}
 function updateBoundaryIndex() {
   if ($("gb-max-index") !== document.activeElement) $("gb-max-index").value = String(state.gbMaxIndex);
   if (gbPreview && gbPreview.key !== JSON.stringify(boundaryOptionsInput())) clearBoundaryPreview();
+  if (gbPreview?.options) updateBoundaryAlignment();
   if (state.boundary.length !== 2 || workerFailure) {
     gbIndex = null;
     $("gb-traces").classList.add("hidden");
@@ -2278,11 +2338,16 @@ $("gb-mode").addEventListener("change", updateBoundaryMode);
 for (const id of ["gb-grain","gb-plane","gb-inclination","gb-first","gb-second"]) {
   $(id).addEventListener("input", () => { clearBoundaryPreview(); scheduleDraw(); });
 }
-$("gb-preview").addEventListener("click", previewBoundary);
-$("gb-apply").addEventListener("click", applyBoundary);
+$("gb-preview").addEventListener("click", () => previewBoundary());
+$("gb-apply").addEventListener("click", () => {
+  const option = currentBoundaryOption();
+  if (option) applyBoundary(boundaryDirection(option));
+});
+$("gb-align").addEventListener("click", alignBoundaryPair);
 for (const id of ["gb-solution", "gb-follow"]) $(id).addEventListener("change", () => {
   if (gbPreview?.options) {
     gbPreview.applied = false;
+    updateBoundaryAlignment();
     $("gb-message").textContent = `${gbPreview.options.length} solutions · preview only`;
     draw();
   }
